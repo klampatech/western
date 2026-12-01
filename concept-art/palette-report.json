@@ -1,0 +1,334 @@
+{
+  "01-strata-mesa": {
+    "size": [
+      1280,
+      720
+    ],
+    "saturated_green_pct": 0.0,
+    "palette": [
+      {
+        "intended": "#b5502b",
+        "nearest_actual": "#b54f2b",
+        "nearest_dist": 1.0,
+        "share_within_tol": 20.89
+      },
+      {
+        "intended": "#e6c08a",
+        "nearest_actual": "#e4c28b",
+        "nearest_dist": 3.0,
+        "share_within_tol": 16.18
+      },
+      {
+        "intended": "#c98a72",
+        "nearest_actual": "#c88c71",
+        "nearest_dist": 2.4,
+        "share_within_tol": 16.19
+      },
+      {
+        "intended": "#4a3357",
+        "nearest_actual": "#4d3e4c",
+        "nearest_dist": 15.8,
+        "share_within_tol": 24.91
+      },
+      {
+        "intended": "#6fa8a7",
+        "nearest_actual": "#879890",
+        "nearest_dist": 36.9,
+        "share_within_tol": 5.39
+      }
+    ]
+  },
+  "02-dusk-frontier-town": {
+    "size": [
+      1280,
+      720
+    ],
+    "saturated_green_pct": 0.0,
+    "palette": [
+      {
+        "intended": "#1d2745",
+        "nearest_actual": "#1d2743",
+        "nearest_dist": 2.0,
+        "share_within_tol": 55.87
+      },
+      {
+        "intended": "#ffb347",
+        "nearest_actual": "#eac155",
+        "nearest_dist": 28.9,
+        "share_within_tol": 0.09
+      },
+      {
+        "intended": "#a8834f",
+        "nearest_actual": "#a48350",
+        "nearest_dist": 4.1,
+        "share_within_tol": 0.98
+      },
+      {
+        "intended": "#6b4a32",
+        "nearest_actual": "#6b4632",
+        "nearest_dist": 4.0,
+        "share_within_tol": 7.72
+      },
+      {
+        "intended": "#46587a",
+        "nearest_actual": "#465e79",
+        "nearest_dist": 6.1,
+        "share_within_tol": 23.6
+      }
+    ]
+  },
+  "03-alkali-flat-noon": {
+    "size": [
+      1280,
+      720
+    ],
+    "saturated_green_pct": 0.0,
+    "palette": [
+      {
+        "intended": "#f3efe6",
+        "nearest_actual": "#f3eee6",
+        "nearest_dist": 1.0,
+        "share_within_tol": 72.29
+      },
+      {
+        "intended": "#d9cdb6",
+        "nearest_actual": "#d8cbb5",
+        "nearest_dist": 2.4,
+        "share_within_tol": 25.58
+      },
+      {
+        "intended": "#9fb4bd",
+        "nearest_actual": "#a2b4bd",
+        "nearest_dist": 3.0,
+        "share_within_tol": 18.39
+      },
+      {
+        "intended": "#ab8a6c",
+        "nearest_actual": "#ae8c6f",
+        "nearest_dist": 4.7,
+        "share_within_tol": 5.69
+      },
+      {
+        "intended": "#b4603c",
+        "nearest_actual": "#b25f4a",
+        "nearest_dist": 14.2,
+        "share_within_tol": 2.84
+      }
+    ]
+  },
+  "04-haboob-dust-storm": {
+    "size": [
+      1280,
+      720
+    ],
+    "saturated_green_pct": 0.0,
+    "palette": [
+      {
+        "intended": "#c98f3e",
+        "nearest_actual": "#cb8d3f",
+        "nearest_dist": 3.0,
+        "share_within_tol": 16.66
+      },
+      {
+        "intended": "#e6b56a",
+        "nearest_actual": "#e6b869",
+        "nearest_dist": 3.2,
+        "share_within_tol": 23.07
+      },
+      {
+        "intended": "#6b4a2e",
+        "nearest_actual": "#7d3f1a",
+        "nearest_dist": 29.1,
+        "share_within_tol": 39.91
+      },
+      {
+        "intended": "#f2d78e",
+        "nearest_actual": "#f5d78e",
+        "nearest_dist": 3.0,
+        "share_within_tol": 27.65
+      },
+      {
+        "intended": "#8f8a63",
+        "nearest_actual": "#ba7938",
+        "nearest_dist": 63.1,
+        "share_within_tol": 0.0
+      }
+    ]
+  },
+  "05-irrigated-green-valley": {
+    "size": [
+      1280,
+      720
+    ],
+    "saturated_green_pct": 7.2,
+    "palette": [
+      {
+        "intended": "#8c3f28",
+        "nearest_actual": "#8e3f27",
+        "nearest_dist": 2.2,
+        "share_within_tol": 23.43
+      },
+      {
+        "intended": "#4a6b3a",
+        "nearest_actual": "#517741",
+        "nearest_dist": 15.6,
+        "share_within_tol": 5.74
+      },
+      {
+        "intended": "#93ad54",
+        "nearest_actual": "#96af52",
+        "nearest_dist": 4.1,
+        "share_within_tol": 6.2
+      },
+      {
+        "intended": "#a8c08a",
+        "nearest_actual": "#aaba8e",
+        "nearest_dist": 7.5,
+        "share_within_tol": 2.03
+      },
+      {
+        "intended": "#5f9ab0",
+        "nearest_actual": "#5d9fac",
+        "nearest_dist": 6.7,
+        "share_within_tol": 2.74
+      },
+      {
+        "intended": "#c9a072",
+        "nearest_actual": "#cf996d",
+        "nearest_dist": 10.5,
+        "share_within_tol": 6.73
+      }
+    ]
+  },
+  "06-night-camp-lantern": {
+    "size": [
+      1280,
+      720
+    ],
+    "saturated_green_pct": 0.0,
+    "palette": [
+      {
+        "intended": "#12141f",
+        "nearest_actual": "#11121e",
+        "nearest_dist": 2.4,
+        "share_within_tol": 96.38
+      },
+      {
+        "intended": "#ff8c3a",
+        "nearest_actual": "#fe8d32",
+        "nearest_dist": 8.1,
+        "share_within_tol": 0.24
+      },
+      {
+        "intended": "#ffd07a",
+        "nearest_actual": "#f4bd68",
+        "nearest_dist": 28.4,
+        "share_within_tol": 0.02
+      },
+      {
+        "intended": "#8a7f6d",
+        "nearest_actual": "#be9967",
+        "nearest_dist": 58.4,
+        "share_within_tol": 0.0
+      },
+      {
+        "intended": "#39406b",
+        "nearest_actual": "#132139",
+        "nearest_dist": 70.0,
+        "share_within_tol": 0.0
+      }
+    ]
+  },
+  "07-player-scale-town": {
+    "size": [
+      1280,
+      720
+    ],
+    "saturated_green_pct": 0.0,
+    "palette": [
+      {
+        "intended": "#b08046",
+        "nearest_actual": "#b0804b",
+        "nearest_dist": 5.0,
+        "share_within_tol": 11.32
+      },
+      {
+        "intended": "#c9a072",
+        "nearest_actual": "#c79e73",
+        "nearest_dist": 3.0,
+        "share_within_tol": 11.41
+      },
+      {
+        "intended": "#4a3357",
+        "nearest_actual": "#424942",
+        "nearest_dist": 31.4,
+        "share_within_tol": 2.54
+      },
+      {
+        "intended": "#6fa8a7",
+        "nearest_actual": "#8e8e7c",
+        "nearest_dist": 59.0,
+        "share_within_tol": 0.0
+      },
+      {
+        "intended": "#f0c070",
+        "nearest_actual": "#efc270",
+        "nearest_dist": 2.2,
+        "share_within_tol": 15.9
+      }
+    ]
+  },
+  "08-material-proof": {
+    "size": [
+      1280,
+      720
+    ],
+    "saturated_green_pct": 0.0,
+    "palette": []
+  },
+  "09-synthesis-redrock-town": {
+    "size": [
+      1280,
+      720
+    ],
+    "saturated_green_pct": 0.0,
+    "palette": [
+      {
+        "intended": "#b5502b",
+        "nearest_actual": "#b5502e",
+        "nearest_dist": 3.0,
+        "share_within_tol": 20.86
+      },
+      {
+        "intended": "#e6c08a",
+        "nearest_actual": "#edba85",
+        "nearest_dist": 10.5,
+        "share_within_tol": 11.68
+      },
+      {
+        "intended": "#c98a72",
+        "nearest_actual": "#c88c73",
+        "nearest_dist": 2.4,
+        "share_within_tol": 17.82
+      },
+      {
+        "intended": "#4a3357",
+        "nearest_actual": "#4f324f",
+        "nearest_dist": 9.5,
+        "share_within_tol": 16.46
+      },
+      {
+        "intended": "#6fa8a7",
+        "nearest_actual": "#92aba0",
+        "nearest_dist": 35.8,
+        "share_within_tol": 0.08
+      },
+      {
+        "intended": "#a8834f",
+        "nearest_actual": "#ad7d4b",
+        "nearest_dist": 8.8,
+        "share_within_tol": 12.54
+      }
+    ]
+  }
+}

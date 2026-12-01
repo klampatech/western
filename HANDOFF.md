@@ -36,7 +36,12 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 - `.github/workflows/ci.yml` — `workflow-lint`, `spec-canonical`, and a
   `build` job that auto-activates when the Cargo workspace lands.
 - `tools/sync-spec-to-vault.sh` — regenerates the vault mirror from the spec.
-- `concept-art/` + `docs/ART-DIRECTION.md` — art-direction concept set.
+- `concept-art/` — nine art-direction exploration renders (1280x720), a
+  contact sheet, a material proof, the verbatim prompts, the measured
+  palette report, and the reproducible generation + measurement scripts.
+- `docs/ART-DIRECTION.md` — the art-direction analysis and **the rulebook**
+  (five rules). Recommended direction: *strata canyon town*. The renders are
+  **exploration, not production assets**.
 
 ### What does not exist
 
@@ -67,9 +72,14 @@ task that needs nothing from Kyle.
 ### Blockers / waiting on
 
 - **Kyle: approve PR #1** (spec v1.1).
-- **Kyle: pick the art direction** from the concept set. The decision is
-  his; the set is being generated. D15 makes this a Phase 0 deliverable and
-  it gates the asset pipeline, not the engine.
+- **Kyle: confirm the art direction.** Grover's recommendation is *strata
+  canyon town* and the deliverable that matters is the five-rule rulebook.
+  D15 makes this a Phase 0 deliverable; it gates the asset pipeline, not the
+  engine. If the recommendation stands, it becomes D16 as written.
+- **Kyle: the player-character treatment** (minifig / non-voxel rigged /
+  stylised low-poly). The concept renders show a voxelised human reads as a
+  minifig regardless of the prompt, so this needs a three-way prototype
+  render, not an argument.
 - Nothing else. Everything else in the spec is decided and recorded.
 
 ## Template

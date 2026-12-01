@@ -342,6 +342,68 @@ They prove the Minecraft-style split is real, not that multiplayer works:*
 - [ ] Single-player is a server session with one client. **No separate
       offline path exists in the code**
 
+#### Art direction — Phase 0 deliverable
+
+Decision **D15** settled the process: the direction is chosen from **concept
+art**, before any content production, because art direction changes the asset
+pipeline and the pipeline is expensive to build twice.
+
+Nine exploration renders exist in `concept-art/`, with the full write-up in
+`docs/ART-DIRECTION.md` and the prompts and measurements in
+`concept-art/prompts.md` and `concept-art/palette-report.json`.
+
+> ⚠️ **These are exploration renders, not production assets.** No pixel in
+> them ships. They exist to choose a *rulebook*, not to be upscaled into a
+> texture atlas. The palette hexes in them were **supplied in the prompts**,
+> not sampled from a real artist. Any winning direction must be rebuilt by a
+> human artist from the rulebook.
+
+**What the renders actually proved** (measured, not eyeballed):
+
+- **Removing saturated grass-green is the whole lever.** Seven of nine renders
+  land at **0.00%** saturated green. Minecraft's signature is saturated green
+  on bright blue; take the green away and the "Minecraft" read goes with it.
+- **Green as a mechanic.** The one render with green (7.15%) has it in
+  *contiguous field strips*, not scattered — green means *water means life
+  means you found the valley*. That turns a palette choice into a
+  **gameplay-readable language**, which is worth more than a handsome sky.
+- **The character is the last Minecraft leak, and a negative prompt does not
+  fix it.** One render's prompt said *"NOT a square-headed Minecraft
+  character"* and produced a square-headed blocky figure anyway. A voxelised
+  human is inherently a minifig. This needs a **prototype**, not a prompt.
+- **"Voxel" is not a stable instruction.** One concept came back as low-poly
+  terrain twice before a blunt prompt (*"CUBE WORLD. Every single element is
+  a visible cube or rectangular block on a clear grid"*) produced a real cube
+  world. Expect the same ambiguity briefing a human artist.
+- **The hand-painted texture target is achievable.** One render produced 15
+  material swatches with no pixel-art look and no grass-top-dirt-side block.
+  Caveat: they lean photoreal, so a stylisation pass is still needed.
+
+**The rulebook — five rules that survive any winner:**
+
+1. **No saturated grass-green on untended ground.** Green is reserved for
+   water, irrigation and cultivated fields, in specific patches. Untended
+   ground is straw, ochre, alkali white or sage.
+2. **Hand-painted textures, never pixel art.** Brush-stroke irregularity, not
+   a texel grid. Weathering in every texture — no pristine surfaces.
+3. **Scale hierarchy — not everything is one cube.** Buildings need ¼- and
+   ⅛-block detail; terrain needs at least three distinct voxel sizes; props
+   need a smaller module than the world. Minecraft's uniform 1 m grid is the
+   root cause of the "toy" read.
+4. **One sun, honest shadows, real atmospheric perspective.** A single
+   directional light, long violet shadows, distant terrain desaturating
+   toward the sky colour. Minecraft's flat ambient occlusion has no
+   atmosphere, which is why its vistas look like cardboard.
+5. **Everything is weathered.** Boards sag, paint fades, metal rust-bled, the
+   ground is worn into paths by hooves and boots. This kills the plastic-toy
+   read *and* sells "survival crafting" with no UI element.
+
+**Recommended direction (Grover, 2026-12-01): *strata canyon town*** — red
+sandstone strata, wooden frontier architecture, one warm low sun, violet
+shadows. It is the synthesis of the strongest landscape reading (geology over
+blocks) and the strongest town reading (light is the subject). **The choice
+itself is Kyle's**; this is the recommendation on the table.
+
 **Explicit failure condition:** if the town generator produces noise rather
 than a town, Phase 0 has failed regardless of what else works. That is the
 highest-risk item in the entire project and it is why town generation is
@@ -424,6 +486,11 @@ Two, and neither blocks Phase 0:
    Phase 0 settles them by proof-of-concept rather than by preference. If
    neither survives its PoC, we write both from scratch — which is a budget
    fact for Phase 0, not a reason to decide it now.
+3. **How the player character is rendered.** Voxelised minifig, a non-voxel
+   rigged figure, or a stylised low-poly one? The concept renders say a
+   voxelised human reads as a minifig no matter what the prompt asks for, so
+   this needs a **prototype render of all three side by side**, not a
+   decision by argument. It is the last big "looks like Minecraft" leak.
 
 ---
 
@@ -560,6 +627,23 @@ picking art direction from reference boards alone (it produces a mood, not a
 decision); deferring art to Phase 3 (by then the asset pipeline is built and
 wrong).
 
+**D16 — 2026-12-01 — The art direction is a rulebook, and the recommended
+direction is *strata canyon town*.**
+Grover generated nine exploration renders in `concept-art/` and wrote the
+analysis in `docs/ART-DIRECTION.md`. Consequence: **the durable deliverable
+is the five-rule rulebook** (no saturated green on untended ground;
+hand-painted textures never pixel art; scale hierarchy; one honest sun with
+atmospheric perspective; everything weathered) — because the rulebook
+survives whichever picture wins, and a single picture does not. The
+recommended direction is *strata canyon town*: red sandstone strata, wooden
+frontier architecture, one warm low sun, violet shadows. Two guardrails ride
+along with it: the renders are **exploration, not production assets**, and
+**the character treatment is still open** — a voxelised human reads as a
+minifig no matter what the prompt says, so that needs a three-way prototype
+render rather than an argument. Rejected: picking the direction from
+reference boards alone; shipping any pixel of these renders; deciding the
+character treatment by prompt.
+
 ---
 
 ## 13. Session log
@@ -599,3 +683,17 @@ wrong).
   `docs/ART-DIRECTION.md` as its home in the repo.
 - Still open, neither blocking: the final game name (D10), and which reuse
   candidates survive their Phase 0 proof-of-concept.
+
+**2026-12-01 — Art direction: concept art delivered (D16).**
+- Grover generated nine exploration renders plus a contact sheet, a material
+  proof, a palette measurement report, and the verbatim prompts, in
+  `concept-art/`. Analysis in `docs/ART-DIRECTION.md`.
+- **The durable deliverable is the rulebook, not a picture** — five rules
+  that survive whichever direction wins. The recommended direction is
+  *strata canyon town*; the choice is Kyle's.
+- Two guardrails recorded in the spec: the renders are **exploration, not
+  production assets** (their palette hexes were supplied in prompts, not
+  sampled from an artist), and the **character treatment is still open** —
+  a voxelised human reads as a minifig regardless of the prompt, so it needs
+  a three-way prototype render, not an argument.
+- **Playtest status: nothing playable — no code has been written.**

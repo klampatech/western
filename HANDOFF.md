@@ -19,22 +19,24 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 
 ---
 
-## ⚠️ CURRENT STATE — 2026-12-01
+## ⚠️ CURRENT STATE — 2026-12-01 (spec v1.1)
 
 **Phase:** 0 — proof (scoped, **not started**)
 **Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
-**Canonical spec:** `docs/SPEC.md`
+**Canonical spec:** `docs/SPEC.md` (v1.1 — all six open questions answered)
 **Code written:** **none.** The repo contains a spec and its supporting docs.
 
 ### What exists
 
 - `docs/SPEC.md` — the canonical specification (game-first shape, Layer 1 /
   Layer 2 split, scope ceiling, stack, architecture, 6 phases, risks,
-  6 open questions, 11 decisions).
+  resolved questions, **15 decisions**).
 - `SPEC.md` — root stub pointing at `docs/SPEC.md`.
-- `README.md`, `HANDOFF.md`, `.gitignore`, `rust-toolchain.toml`.
-- `.github/workflows/ci.yml` — `spec-canonical` guard job.
+- `README.md`, `HANDOFF.md`, `.gitignore`, `rust-toolchain.toml`, `LICENSE`.
+- `.github/workflows/ci.yml` — `workflow-lint`, `spec-canonical`, and a
+  `build` job that auto-activates when the Cargo workspace lands.
 - `tools/sync-spec-to-vault.sh` — regenerates the vault mirror from the spec.
+- `concept-art/` + `docs/ART-DIRECTION.md` — art-direction concept set.
 
 ### What does not exist
 
@@ -49,25 +51,26 @@ human who ran the thing, this project has produced no evidence that it works.
 
 ### The ONE next task
 
-> **Get Kyle's answers to the six open questions in `docs/SPEC.md § 10`, and
-> freeze the spec v1.**
+> **Scaffold the Rust workspace and get it building.**
 
-Each question has a recommendation and is answerable in one word. The
-questions are: browser vs native client; Rapier vs Havok physics; multiplayer
-scope in the proof; what is in the Phase 0 slice; art direction; and
-single-player-first vs multiplayer-first content.
+Five crates per `docs/SPEC.md § 7` — `western-core`, `western-world`,
+`western-server`, `western-client`, `western-sim` — under one workspace
+`Cargo.toml`, with `rust-toolchain.toml` honoured (Rust 1.95.0 and the
+`wasm32-unknown-unknown` target), `cargo build` and `cargo test` green on an
+empty workspace, and the CI `build` job flipping from skipped to running.
 
-Do not start building against an unfrozen spec. The six answers change the
-Phase 0 plan (art direction especially — it changes the asset pipeline), and
-art direction in particular is cheapest to settle *before* any content
-production starts.
+That is first because everything else lands in it: the world-gen
+proof-of-concept, the mesher, the server session, and the client shell all
+need the skeleton before they can be written — and it is the one remaining
+task that needs nothing from Kyle.
 
 ### Blockers / waiting on
 
-- The six §10 answers from Kyle.
+- **Kyle: approve PR #1** (spec v1.1).
+- **Kyle: pick the art direction** from the concept set. The decision is
+  his; the set is being generated. D15 makes this a Phase 0 deliverable and
+  it gates the asset pipeline, not the engine.
 - Nothing else. Everything else in the spec is decided and recorded.
-
----
 
 ## Template
 
@@ -86,6 +89,29 @@ New entries go directly below this line, newest first.
 ---
 
 ## Log
+
+### 2026-12-01 — Spec v1.1: the six questions answered, Phase 0 re-scoped
+
+- Kyle answered all six open questions in `#western-game`. Recorded as
+  **D12–D15**; §10 became a resolved-questions table.
+- **Physics is Rapier**; `specialists-web` is out of scope as a source
+  (Kyle: *"I wouldn't even look at specialists-web honestly"*). §5 and §6
+  updated; the reuse table loses a row and gains a scoping note.
+- **Architecture is Minecraft-style client/server from the first commit** —
+  no separate offline build; single-player is a server session with one
+  client. Multiplayer *features* are later; the *architecture* is now. This
+  was a reframe of §7, so the consequences were traced: §8's acceptance list
+  split into *single-player experience* (the target) and *architecture
+  checks* (must hold, not the target).
+- **Phase 0 slice confirmed** — one butte, one town, one NPC, one horse,
+  block editing, a single-player session, chosen small so it scales. The rule
+  for the slice is now explicit: every system in it must be one later phases
+  *extend*, not replace.
+- **Art direction is settled by concept art** (Grover) as a Phase 0
+  deliverable, living in `concept-art/` with the write-up in
+  `docs/ART-DIRECTION.md`.
+- **Playtest status: nothing playable — no code has been written.**
+- Next task: scaffold the Rust workspace and get it building.
 
 ### 2026-12-01 — Repo created, spec v1 written
 

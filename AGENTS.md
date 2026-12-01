@@ -24,6 +24,11 @@ before you touch anything, and follow it exactly.
   without updating the spec is incomplete — it left the load-bearing artifact
   stale, and the next session re-does finished work. Check the per-PR
   checklist before you open the PR.
+- **Never write an offline or single-player-only code path.** The world lives
+  on the server; the client is a view plus input plus prediction. A
+  single-player session *is* a server session with one connected client
+  (decision D13). If you find yourself adding a path that works without the
+  server, that is the rewrite this architecture exists to prevent.
 - **No secrets, ever.** No tokens, no keys, no `.env` contents, no
   credentials in committed files or in the transcript. `.env*` and `*.pem` are
   gitignored.

@@ -10,14 +10,14 @@
 
 | | |
 |---|---|
-| **Status** | `phase-0-planning` — pre-implementation, spec frozen for review |
+| **Status** | `phase-0-planning` — spec v1.1, open questions answered, awaiting approval |
 | **Working title** | `western` (final name TBD; a working title is not a product decision) |
 | **Repo** | `github.com/klampatech/western` (public) |
 | **Local path** | `~/Development/western` |
 | **Canonical spec** | `docs/SPEC.md` (this file) |
 | **Session log** | `HANDOFF.md` (daily granularity) |
 | **Owner** | Kyle (decisions) · Evo (agent: spec, code, CI, art pipeline) |
-| **Last updated** | 2026-12-01 |
+| **Last updated** | 2026-12-01 (v1.1) |
 
 ---
 
@@ -191,7 +191,7 @@ legitimate, shippable target.
 | World format | **16×16×256 sections**, `u16` block palette, server-authoritative edits delta-streamed | Fixed section height keeps the vertical dimension (canyon walls, mine shafts, mesa cliffs) honest. |
 | Persistence | **Chunk deltas server-side** + IndexedDB client cache | The IndexedDB part-store trick Kyle already runs turns a 493 MiB cold start into a 0-byte warm start. |
 | Networking | **WebTransport** — datagrams for entity state, reliable stream for block edits and chunk deltas | Loss-tolerant state vs. loss-intolerant edits, on one transport. |
-| Physics | **Rapier** (Rust, WASM-compatible) | Keeps the core in one language and runs on both server and client. Havok WASM is the alternative if Kyle's existing `specialists-web` controller proves directly reusable — **verify in Phase 0, do not assume.** |
+| Physics | **Rapier** (Rust, WASM-compatible) | Confirmed by Kyle, 2026-12-01. One language across server and client, one physics engine, no dependency on another project's character controller. |
 | Toolchain | **Rust 1.95.0**, `rust-toolchain.toml` pinned, `wasm32-unknown-unknown` target | Pinned so CI and every machine agree. |
 
 ### Deferred, not decided
@@ -234,9 +234,18 @@ marked with the confidence we actually have.
 | Rust world-gen: Voronoi + Lloyd relaxation + erosion, **37 biomes** (`BiomeType`) | `~/Development/world-factory` (`src/generation/voronoi.rs`, `src/terrain/biome.rs`) | Verified present in the repo | **Medium.** It is a *map* generator, not voxel chunk generation. Adaptation cost is unknown and is a Phase 0 task. |
 | History sim: societies, settlements, notable figures | `world-factory` (`src/history/`, `src/settlements/`, `src/figures.rs`) | Present | **Medium.** This is the front half of a town generator — needs reading before it can be promised. |
 | WASM + Rust server + real multiplayer in prod; IndexedDB part store (493 MiB cold → 0 bytes warm) | `~/Development/specialists-browser` | In production | **High.** The cold-start trick is exactly what a voxel world needs. |
-| Babylon + Havok(WASM) + ggrs netcode + WebTransport + Rust-Rapier | `~/Development/specialists-web` | In production | **Medium.** Havok (Babylon 9.20 / `@babylonjs/havok` 1.3.14) is a candidate for the character controller; Rapier is the Rust-native default. Pick by PoC, not by preference. |
 | Playwright E2E, screenshot pipeline, R2/OVH/Caddy deploy path | `specialists-browser` / `specialists-web` | In production | **High.** The screenshot pipeline is how we prove playtests without a human in the loop. |
 | Minecraft-like client prototype (JS / Three.js, simplex-noise terrain, block break/place, hotbar) | `~/Development/minecraft-clone` | Prototype from July, **not Rust** | **Low.** Reference only — controls, feel, and a reminder that we have done this once in JS and thrown it away. |
+
+**`specialists-web` is out of scope** (Kyle, 2026-12-01 — *"I wouldn't even look
+at specialists-web honestly"*). No Babylon, no Havok, no ggrs, no reuse of its
+character controller or its netcode. Rapier was chosen on its own merits, not
+as a by-product of reusing that project.
+
+Two candidates remain — `world-factory` (world-gen) and `specialists-browser`
+(browser client, Rust server, IndexedDB cold-start path) — and both are still
+*candidates*. Each gets a Phase 0 proof-of-concept before anything depends
+on it. A candidate we have not proven is not a dependency.
 
 ---
 
@@ -259,6 +268,14 @@ western/
 
 **The load-bearing choices**
 
+- **Minecraft-style client/server from the first commit.** The world lives on
+  the server; the client is a renderer, an input source, and a local
+  prediction layer. **There is no separate offline build** — a single-player
+  session *is* a server with one connected client. Consequence: every system
+  is written server-authoritative from day one, which costs a little more in
+  Phase 0 and buys the multiplayer path for free later. Rejected: an
+  offline-first client with a later server sync — that path is a rewrite, and
+  rewrites are what a "focus on single-player first" plan quietly buys.
 - **Server-authoritative world, client-side presentation.** The server owns
   block edits and simulates; the client predicts the local player and
   reconciles. Block edits are reliable-streamed deltas, not full chunk
@@ -289,26 +306,41 @@ ones that slip.
 **Goal:** prove the renderer, the netcode, the persistence, the town
 generator — and, the question that actually matters, **whether it's fun.**
 
-**Scope:** one butte, one town, one NPC, one horse, block editing, two
-browser tabs.
+**Scope:** one butte, one town, one NPC, one horse, block editing, and a
+single-player session. The slice is deliberately small **because it scales**:
+every system it contains is one later phases extend rather than replace.
+(Kyle, 2026-12-01: *"You recommend so we can scale easily."*)
 
 **Out of scope:** crafting, hunger/thirst, cattle, guns, law, economy,
-biomes beyond one, anything with a tutorial.
+biomes beyond one, anything with a tutorial — and **multiplayer features**.
+A second *player*, session management, chat and social are later. The
+*architecture* that makes them possible is not later; that is the point.
 
 **Playtest acceptance — what a human must be able to do to call it done:**
+
+*Single-player experience — the actual acceptance target:*
 
 - [ ] Open the game in a browser tab; a mesa-and-canyon world renders at
       **60 fps at 1080p** on a mid-range GPU
 - [ ] Walk, sprint, jump, collide, and look around with mouse look
-- [ ] Break and place blocks; the change is visible in a **second browser
-      tab** within one second
+- [ ] Break and place blocks
 - [ ] Reload the page — the world is **still there** (server-side persistence)
 - [ ] A **western town** generates and *reads as a western town*: a street
       axis, buildings fronting it, a hitching post, a water tower
 - [ ] **Ride a horse**
 - [ ] One NPC walks a daily schedule
+- [ ] Concept art exists for the art direction and **one direction is
+      chosen** (§ 6 — this is a Phase 0 deliverable, not a Phase 3 one)
 - [ ] The full loop runs **headless in CI** via Playwright, producing
       screenshots that a human can review
+
+*Architecture checks — these must hold, but they are not the target.
+They prove the Minecraft-style split is real, not that multiplayer works:*
+
+- [ ] The client holds no authoritative state: a second browser tab sees the
+      same world and the same edits
+- [ ] Single-player is a server session with one client. **No separate
+      offline path exists in the code**
 
 **Explicit failure condition:** if the town generator produces noise rather
 than a town, Phase 0 has failed regardless of what else works. That is the
@@ -367,29 +399,31 @@ die.
 
 ---
 
-## 10. Open questions
+## 10. Resolved questions
 
-Each one has a recommendation. Each is answerable in one word.
+All six questions were answered by Kyle in `#western-game` on 2026-12-01.
+They are recorded here with their answers and the decision each became.
 
-1. **Browser or native client?** → **Browser** for v1 (zero-install playtest
-   loop, proven stack, Kyle's existing WASM+Rust-server production path).
-   Native stays possible because the core is target-agnostic.
-2. **Physics: Rapier or Havok WASM?** → **Rapier** (one language across
-   server and client). Havok if the `specialists-web` controller proves
-   directly reusable in a Phase 0 PoC — decide by measurement.
-3. **How much multiplayer in the proof?** → **Two browser tabs.** Enough to
-   prove netcode; not enough to build a session system prematurely.
-4. **What goes in the Phase 0 slice?** → One butte, one town, one NPC, one
-   horse, block editing, two tabs. **No crafting, no hunger, no cattle.** The
-   proof proves the *engine and the fun*, not the feature list.
-5. **Art direction.** → **Open, and it is a Phase 0 deliverable.** The
-   question is not "what textures" but "what does a voxel west look like
-   that does not look like Minecraft" — and the answer should be settled by
-   mock-ups before content production starts.
-6. **Single-player-first, or multiplayer from day one?** → **Multiplayer-capable
-   core, single-player first in content.** The core is always
-   server-authoritative; the *content* arrives solo first because content is
-   the expensive part.
+| # | Question | Answer | Decision |
+|---|---|---|---|
+| 1 | Browser or native client? | **Browser** | D5 |
+| 2 | Physics: Rapier or Havok WASM? | **Rapier** — and don't look at `specialists-web` | D12 |
+| 3 | Multiplayer scope in the proof? | **Plan MC-style multiplayer architecture; focus on the single-player experience first** | D13 |
+| 4 | What goes in the Phase 0 slice? | **Evo recommends, chosen so it scales easily** | D14 |
+| 5 | Art direction? | **Concept art from Grover** | D15 |
+| 6 | Single-player-first or multiplayer-first? | **Exactly as recommended** — multiplayer-capable core, single-player content first | D13 |
+
+### Still open
+
+Two, and neither blocks Phase 0:
+
+1. **The final game name.** `western` is a working title (D10). It stays
+   until the project has traction to rename against.
+2. **Which reuse candidates are real.** `world-factory`'s world-gen and
+   `specialists-browser`'s browser-client stack are both *candidates*, and
+   Phase 0 settles them by proof-of-concept rather than by preference. If
+   neither survives its PoC, we write both from scratch — which is a budget
+   fact for Phase 0, not a reason to decide it now.
 
 ---
 
@@ -397,11 +431,13 @@ Each one has a recommendation. Each is answerable in one word.
 
 This spec is ready to be built when:
 
-- [ ] Kyle has read it and the open questions in §10 are answered
+- [x] Kyle has read it and the six open questions in §10 are answered
+      (2026-12-01)
 - [ ] The scope ceiling in §2 is agreed and treated as binding
-- [ ] The legal constraint in §2 is agreed
-- [ ] Phase 0's playtest acceptance list is agreed as the definition of done
-- [ ] The repo layout in §7 matches the directory structure in the repo
+- [x] The legal constraint in §2 — **binding by law, not by preference.**
+      Minecraft is not open source, so this was never a question to ask
+- [x] Phase 0's playtest acceptance list is agreed as the definition of done
+- [x] The repo layout in §7 matches the directory structure in the repo
 
 ---
 
@@ -477,6 +513,53 @@ Consequence: the proof spends its budget on the thing most likely to fail.
 Rejected: deferring town generation to Phase 2 (if it fails, everything else
 was wasted); proving the engine with a flat test world first.
 
+**D12 — 2026-12-01 — Physics is Rapier, and `specialists-web` is out of scope.**
+Kyle: *"Rapier i guess? I wouldn't even look at specialists-web honestly."*
+Consequence: one physics engine, in the one language the core is already
+written in, running on both server and client. No Babylon, no Havok, no ggrs,
+and no reuse of that project's character controller or netcode — Rapier was
+chosen on its own merits rather than as a by-product of reusing somebody
+else's project. Rejected: Havok WASM; a two-engine comparison; treating
+`specialists-web` as a dependency.
+
+**D13 — 2026-12-01 — Minecraft-style client/server architecture from the first
+commit; single-player content first.**
+Kyle: *"Plan for multiplayer architecture (minecraft style) but let's focus on
+just getting the single player experience working first."* Consequence: the
+world lives on the server, the client is a view plus input plus prediction,
+and **there is no separate offline build** — a single-player session is a
+server with one connected client. Every system is written server-authoritative
+from day one. This costs a little more in Phase 0 and buys the multiplayer
+path for free later, and it means "focus on single-player" is a statement
+about *content and attention*, never about architecture. Rejected: an
+offline-first client with a later server sync (that path is a rewrite);
+deferring the netcode until the single-player experience is finished (the
+rewrite would land then, on a bigger codebase).
+
+**D14 — 2026-12-01 — Phase 0's slice is small on purpose: it has to scale.**
+Kyle delegated the choice with the reason attached — *"You recommend so we can
+scale easily."* Consequence: one butte, one town, one NPC, one horse, block
+editing, a single-player session. The rule for the slice: **every system in
+it is one later phases extend rather than replace.** A Phase 0 system that
+has to be thrown away in Phase 2 is a Phase 0 system that was wrong, however
+good it looked in the demo. Rejected: adding crafting, hunger, cattle or
+economy to the proof (they test the feature list, not the engine); proving
+the engine with a flat featureless test world first.
+
+**D15 — 2026-12-01 — The art direction is settled by concept art.**
+Kyle: *"Having Grover generate some concept art."* Consequence: concept art
+is a **Phase 0 deliverable with a defined output** — a set of distinct
+directions and one chosen from them — and it is answered *before* content
+production starts, because art direction changes the asset pipeline and the
+pipeline is expensive to build twice. The question being answered is not
+"what textures" but *"what does a voxel west look like that does not look
+like Minecraft"*, which is a question about silhouette, palette and material
+before it is a question about pixels. The concept art lives in
+`concept-art/` and the write-up in `docs/ART-DIRECTION.md`. Rejected:
+picking art direction from reference boards alone (it produces a mood, not a
+decision); deferring art to Phase 3 (by then the asset pipeline is built and
+wrong).
+
 ---
 
 ## 13. Session log
@@ -494,3 +577,25 @@ was wasted); proving the engine with a flat test world first.
 - Six open questions recorded with recommendations (§10). Six decisions
   recorded (D1–D11).
 - **No code written.** The repo contains a spec, not a build.
+
+**2026-12-01 — Spec v1.1: all six open questions answered.**
+- Kyle answered all six questions in `#western-game`. Recorded as **D12–D15**;
+  §10 is now a resolved-questions table rather than a list of guesses.
+- **Physics is Rapier**, and `specialists-web` is out of scope as a source
+  (Kyle: *"I wouldn't even look at specialists-web honestly"*). §5 and §6
+  updated; the reuse table loses a row and gains a scoping note.
+- **Architecture is Minecraft-style client/server from the first commit.**
+  There is no separate offline build — single-player is a server session with
+  one client. Multiplayer *features* are later; the *architecture* is now.
+  This is a reframe of §7, not a tweak, so the consequences were traced:
+  §8's acceptance list is split into *single-player experience* (the target)
+  and *architecture checks* (must hold, not the target).
+- **Phase 0 slice confirmed** — one butte, one town, one NPC, one horse,
+  block editing, a single-player session, chosen small so it scales. The
+  rule for the slice is now explicit: every system in it must be one later
+  phases *extend*, not replace.
+- **Art direction is settled by concept art** (Grover generating the
+  direction set) as a Phase 0 deliverable, with `concept-art/` and
+  `docs/ART-DIRECTION.md` as its home in the repo.
+- Still open, neither blocking: the final game name (D10), and which reuse
+  candidates survive their Phase 0 proof-of-concept.

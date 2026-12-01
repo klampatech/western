@@ -1,0 +1,17 @@
+[package]
+name = "western-client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The browser client: renderer, meshing, input and prediction. Builds to wasm32."
+
+[lib]
+# cdylib so the wasm artifact can be served to a browser; rlib so the
+# native test harness can drive the same code headlessly.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+western-core = { workspace = true }
+western-world = { workspace = true }

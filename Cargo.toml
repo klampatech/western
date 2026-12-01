@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/western-core",
+    "crates/western-world",
+    "crates/western-sim",
+    "crates/western-server",
+    "crates/western-client",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+repository = "https://github.com/klampatech/western"
+
+[workspace.dependencies]
+western-core = { path = "crates/western-core" }
+western-world = { path = "crates/western-world" }
+western-sim = { path = "crates/western-sim" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

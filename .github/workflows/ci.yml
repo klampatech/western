@@ -97,8 +97,24 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      # `rustup target add` respects rust-toolchain.toml's pinned channel, so
+      # the wasm target lands on 1.95.0 rather than on whatever stable is.
+      - name: add the wasm target
+        if: steps.workspace.outputs.present == 'true'
+        run: rustup target add wasm32-unknown-unknown
+
       - uses: Swatinem/rust-cache@v2
         if: steps.workspace.outputs.present == 'true'
+
+      - name: every crate the spec names exists
+        if: steps.workspace.outputs.present == 'true'
+        run: |
+          for crate in western-core western-world western-server western-client western-sim; do
+            if [ ! -f "crates/$crate/Cargo.toml" ]; then
+              echo "::error::crates/$crate is named in docs/SPEC.md § 7 but does not exist"
+              exit 1
+            fi
+          done
 
       - name: cargo fmt --check
         if: steps.workspace.outputs.present == 'true'
@@ -111,3 +127,18 @@ jobs:
       - name: cargo test
         if: steps.workspace.outputs.present == 'true'
         run: cargo test --workspace
+
+      # The browser client ships as wasm. If this stops building, the game
+      # stops shipping — so it is a check, not a note.
+      - name: build the wasm client
+        if: steps.workspace.outputs.present == 'true'
+        run: cargo build --target wasm32-unknown-unknown -p western-client
+
+      # The client predicts the local player with the *same* physics the
+      # server runs, so the physics engine has to exist on both sides. This
+      # step is the guard on that: if Rapier ever stops building for wasm,
+      # the prediction layer silently becomes a different simulation from
+      # the authoritative one, and this check is what catches it.
+      - name: build the simulation for wasm (the prediction path)
+        if: steps.workspace.outputs.present == 'true'
+        run: cargo build --target wasm32-unknown-unknown -p western-sim

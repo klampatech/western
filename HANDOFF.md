@@ -21,10 +21,11 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 
 ## ⚠️ CURRENT STATE — 2026-12-01 (spec v1.1)
 
-**Phase:** 0 — proof (scoped, **not started**)
+**Phase:** 0 — proof (scoped, **scaffolded, no system built yet**)
 **Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
 **Canonical spec:** `docs/SPEC.md` (v1.1 — all six open questions answered)
-**Code written:** **none.** The repo contains a spec and its supporting docs.
+**Code written:** **the workspace and its first tested systems.** Five crates,
+21 passing tests, `cargo fmt`/`clippy -D warnings` clean, wasm client builds.
 
 ### What exists
 
@@ -36,6 +37,10 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 - `.github/workflows/ci.yml` — `workflow-lint`, `spec-canonical`, and a
   `build` job that auto-activates when the Cargo workspace lands.
 - `tools/sync-spec-to-vault.sh` — regenerates the vault mirror from the spec.
+- `Cargo.toml` — the workspace root. Five crates under `crates/`:
+  `western-core` (the registry seam), `western-world` (chunks + heightmaps),
+  `western-sim` (tick clock + Rapier physics), `western-server` (session +
+  clients), `western-client` (renderer trait; builds to wasm32).
 - `concept-art/` — nine art-direction exploration renders (1280x720), a
   contact sheet, a material proof, the verbatim prompts, the measured
   palette report, and the reproducible generation + measurement scripts.
@@ -45,29 +50,48 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 
 ### What does not exist
 
-Any crate, any asset, any test, any build. `cargo build` has never run here.
+Any world, any renderer, any netcode, any asset. The crates exist and are
+tested, but they hold data structures and seams — not a game. There is no
+terrain, no town, no client window, no texture.
 
 ### Playtest status
 
-**Nothing is playable.** There is no build, no build system, and no client.
-The first milestone to produce something a human can run is the Phase 0
-playtest list in `docs/SPEC.md § 8`. Until one of those boxes is ticked by a
-human who ran the thing, this project has produced no evidence that it works.
+**Still nothing is playable.** There is now a build — but a build of data
+structures and seams, not of a game. No world renders, no client opens, no
+texture exists. The first milestone to produce something a human can run is
+the Phase 0 playtest list in `docs/SPEC.md § 8`. Until one of those boxes is
+ticked by a human who ran the thing, this project has produced no evidence
+that it works.
+
+One box *can* be ticked honestly already, because it is a fact rather than a
+feeling: **the toolchain works.** Rust 1.95.0, five crates, 21 tests green,
+`clippy -D warnings` clean, the client builds to `wasm32-unknown-unknown`,
+and **Rapier builds to wasm too** — so the client's prediction layer can run
+the server's own physics instead of an approximation. That is the one load-
+bearing technical unknown from the spec, and it is closed.
 
 ### The ONE next task
 
-> **Scaffold the Rust workspace and get it building.**
+> **Prove the terrain generator — by looking at it.**
 
-Five crates per `docs/SPEC.md § 7` — `western-core`, `western-world`,
-`western-server`, `western-client`, `western-sim` — under one workspace
-`Cargo.toml`, with `rust-toolchain.toml` honoured (Rust 1.95.0 and the
-`wasm32-unknown-unknown` target), `cargo build` and `cargo test` green on an
-empty workspace, and the CI `build` job flipping from skipped to running.
+Build a headless terrain proof-of-concept in `western-world`: generate one
+chunk of stratified rock and mesa terrain with a heightmap and a biome map,
+render it to a PNG from a test, and **actually look at the PNG**. Then decide
+— by measurement — whether to adapt `world-factory`'s Voronoi + erosion
+world-gen or write our own.
 
-That is first because everything else lands in it: the world-gen
-proof-of-concept, the mesher, the server session, and the client shell all
-need the skeleton before they can be written — and it is the one remaining
-task that needs nothing from Kyle.
+That is first because the spec marks every reuse claim a *candidate* until
+proven, and terrain is the one every later system stands on: the mesher, the
+lighting BFS, the town generator and the biomes all consume it. It also
+needs nothing from Kyle, and it produces the first artefact a human can
+look at — which is the difference between a project and a repository.
+
+Two rules for the PoC, from the spec:
+- **It must look like the west.** Stratified rock, mesa silhouettes, alkali
+  flats. Not "a terrain". If the output reads as generic Minecraft hills,
+  the PoC has failed even if it compiles.
+- **It must be headless.** The generator has to render from a terminal
+  test, because that is how it will be iterated on.
 
 ### Blockers / waiting on
 
@@ -81,6 +105,17 @@ task that needs nothing from Kyle.
   minifig regardless of the prompt, so this needs a three-way prototype
   render, not an argument.
 - Nothing else. Everything else in the spec is decided and recorded.
+
+### Open PRs
+
+- **PR #1** — the canonical spec (v1.1). Base `main`.
+- **PR #2** — the art-direction concept set and rulebook. Base
+  `docs/initial-spec`, stacked on PR #1.
+- **PR #3** — the Rust workspace scaffold. Base `docs/initial-spec`,
+  stacked on PR #1.
+
+All three are authored by the GitHub App, all green, and **none of them is
+merged.** Kyle merges.
 
 ## Template
 

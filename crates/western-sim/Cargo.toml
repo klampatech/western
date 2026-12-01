@@ -1,0 +1,13 @@
+[package]
+name = "western-sim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The simulation: agents, livestock, NPC schedules, economy ticks, physics."
+
+[dependencies]
+rapier3d = "0.36.1"
+western-core = { workspace = true }
+western-world = { workspace = true }

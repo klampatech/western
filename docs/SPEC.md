@@ -291,6 +291,27 @@ western/
   posts) registers into Layer 1's item/block/entity registries. Layer 1
   never learns what a revolver is.
 
+### What is already verified true
+
+The scaffold exists and these are **measured facts, not intentions**
+(2026-12-01, PR #3). Each one is enforced by CI, so it cannot silently rot:
+
+- **The workspace builds and the tests pass** — five crates, 21 tests, green
+  on Rust 1.95.0. `cargo clippy --workspace --all-targets -- -D warnings` is
+  clean and `cargo fmt --check` is clean.
+- **The client builds to `wasm32-unknown-unknown`.**
+- **Rapier 0.36.1 builds to `wasm32-unknown-unknown` as well.** This is the
+  one that mattered: it means the client can predict the local player with
+  *the same physics the server runs*, rather than a second, approximate
+  simulation. The claim in **D12** — one engine, both sides — is therefore
+  true in practice and not just on paper. CI builds `western-sim` for wasm
+  so that stays true.
+- **The registry seam is load-bearing in code, not just in prose.**
+  `western-core` has no knowledge of any western concept; adding one is a
+  registration in a registry, not an edit to the core.
+- **The renderer is behind a trait from day one**, with a second backend
+  implemented in a test to prove the trait is genuinely open.
+
 ---
 
 ## 8. Phased plan
@@ -627,6 +648,18 @@ picking art direction from reference boards alone (it produces a mood, not a
 decision); deferring art to Phase 3 (by then the asset pipeline is built and
 wrong).
 
+**D17 — 2026-12-01 — The workspace is scaffolded, and Rapier's wasm build is
+verified.**
+The five crates in § 7 exist, build, and have 21 passing tests. Consequence:
+the next unit of work is a *system*, not more scaffolding — the terrain
+generator proof-of-concept. Two facts were worth the check and are now
+enforced by CI: the client builds to wasm, and **Rapier builds to wasm too**,
+so the client's prediction layer can run the server's own physics instead of
+an approximation. Rejected: continuing to scaffold (a skeleton with no system
+in it is a diagram); deferring the wasm check (a prediction layer that
+silently diverges from the server is a class of bug that is very hard to see
+and very expensive to find later).
+
 **D16 — 2026-12-01 — The art direction is a rulebook, and the recommended
 direction is *strata canyon town*.**
 Grover generated nine exploration renders in `concept-art/` and wrote the
@@ -697,3 +730,24 @@ character treatment by prompt.
   a voxelised human reads as a minifig regardless of the prompt, so it needs
   a three-way prototype render, not an argument.
 - **Playtest status: nothing playable — no code has been written.**
+
+
+**2026-12-01 — The workspace is scaffolded (D17).**
+- Five crates under `crates/`, one workspace `Cargo.toml`, Rust 1.95.0,
+  edition 2024. **21 tests pass**; `cargo fmt --check` and
+  `cargo clippy --workspace --all-targets -- -D warnings` are clean.
+- Each crate holds one real, tested thing rather than a `pub fn` stub: the
+  block and item registries (the seam), a chunk with a heightmap, the tick
+  clock, a Rapier-backed physics world with a real falling-body test, a
+  server session that tracks connected clients, and a renderer trait with two
+  implementations.
+- **Rapier 0.36.1 builds for `wasm32-unknown-unknown`.** This was the one
+  worth checking: it means the client can predict the local player with the
+  *same* physics the server runs, which is what **D12** claims and what the
+  prediction layer needs. CI now builds `western-sim` for wasm so it stays
+  true.
+- CI gained three checks: every crate § 7 names must exist, the wasm client
+  must build, and the simulation must build for wasm.
+- **Playtest status: still nothing playable.** A build exists; a game does
+  not. There is no world, no renderer, no client.
+- Next task: the terrain generator proof-of-concept.

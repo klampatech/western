@@ -1,0 +1,12 @@
+[package]
+name = "western-world"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Chunk generation, heightmaps, server-side lighting and biomes."
+
+[dependencies]
+western-core = { workspace = true }
+serde = { workspace = true }

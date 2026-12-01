@@ -1,0 +1,11 @@
+//! The browser client. Compiles to `wasm32-unknown-unknown`.
+//!
+//! The client is a **view**, an **input source**, and a **prediction
+//! layer** — never an owner of the world. It receives chunks, predicts
+//! the local player, and reconciles. Every one of those responsibilities
+//! is behind a trait or a pure function so the client can be tested
+//! headlessly, which is how the screenshot harness will drive it.
+
+pub mod render;
+
+pub use render::{NullRenderer, RenderFrame, Renderer};

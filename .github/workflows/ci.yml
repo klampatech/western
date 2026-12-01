@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  # Push to main only — this is the post-merge signal.
+  push:
+    branches: [main]
+  # Pull request to ANY base branch, deliberately unfiltered. A `branches:
+  # [main]` filter here evaluates against the PR's BASE branch, so a PR
+  # stacked on another feature branch (PR #2 is based on docs/initial-spec)
+  # would run NO checks at all — and a PR with no checks is indistinguishable
+  # from a PR whose workflow is broken. That invisibility is the exact
+  # failure this repo's CI exists to prevent, so the filter stays off.
+  pull_request:
+  # Manual re-run, for when a runner hiccups and you need the answer now.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # A broken workflow file makes GitHub register the workflow but fail the
+  # run instantly with zero jobs — and the PR then shows NO checks at all, so
+  # the break is invisible to a reviewer. This job makes workflow-file
+  # breakage show up as a normal red check.
+  workflow-lint:
+    name: workflow-lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # actionlint with no args discovers .github/workflows/* itself.
+      - uses: docker://rhysd/actionlint:1.7.12
+
+  # The repo is the source of truth for the spec. This job makes that
+  # structural rather than aspirational: it asserts the layout the greenfield
+  # pattern depends on, using positive-claim assertions only (never "must not
+  # contain X" — negative greps false-positive on legitimate copy).
+  spec-canonical:
+    name: spec-canonical
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: docs/SPEC.md is the canonical spec
+        run: |
+          test -f docs/SPEC.md
+          grep -qF "Canonical source of truth: this file." docs/SPEC.md
+
+      - name: repo-root SPEC.md is a stub pointing at docs/SPEC.md
+        run: |
+          test -f SPEC.md
+          grep -qF "docs/SPEC.md" SPEC.md
+          # A stub, not a second copy of the spec.
+          lines=$(wc -l < SPEC.md)
+          if [ "$lines" -gt 40 ]; then
+            echo "::error::repo-root SPEC.md is $lines lines — it must stay a thin pointer to docs/SPEC.md"
+            exit 1
+          fi
+
+      - name: referenced docs exist
+        run: |
+          test -f HANDOFF.md
+          test -f README.md
+          test -f tools/sync-spec-to-vault.sh
+
+      - name: HANDOFF.md carries a live-state block and a playtest status
+        run: |
+          grep -qF "CURRENT STATE" HANDOFF.md
+          grep -qF "Playtest status" HANDOFF.md
+
+      - name: the toolchain is pinned
+        run: |
+          test -f rust-toolchain.toml
+          grep -qF "channel" rust-toolchain.toml
+
+  # Starts running automatically when the Rust workspace lands.
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # `hashFiles` is not allowed in a job-level `if`, so detect the
+      # workspace in a step and gate the Rust steps on its output. Until
+      # crates/ lands, every Rust step is skipped and this job is a no-op.
+      - name: detect the Rust workspace
+        id: workspace
+        run: |
+          if [ -f Cargo.toml ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Cargo.toml yet — skipping the Rust build steps."
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.workspace.outputs.present == 'true'
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.workspace.outputs.present == 'true'
+
+      - name: cargo fmt --check
+        if: steps.workspace.outputs.present == 'true'
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        if: steps.workspace.outputs.present == 'true'
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: cargo test
+        if: steps.workspace.outputs.present == 'true'
+        run: cargo test --workspace

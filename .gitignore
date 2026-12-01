@@ -1,0 +1,37 @@
+# Rust
+target/
+**/*.rs.bk
+*.pdb
+
+# Node / tooling
+node_modules/
+*.tsbuildinfo
+
+# Build output
+/dist/
+/build/
+/out/
+/target-test/
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Secrets — never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Playwright / test artifacts
+playwright-report/
+test-results/
+/screenshots/
+*.local
+
+# OS noise
+.DS_Store

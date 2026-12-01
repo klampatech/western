@@ -73,13 +73,14 @@ game's GPU renderer.
 
 ### Playtest status
 
-**Still nothing is playable.** There is a build, and there is now a
-*picture* of a world — but no world a human can walk into, no client that
-opens, and no town. The terrain preview is evidence about the *art*, not
-evidence that the *game* works. The first milestone to produce something a
-human can run is the Phase 0 playtest list in `docs/SPEC.md § 8`. Until one
-of those boxes is ticked by a human who ran the thing, this project has
-produced no evidence that it works.
+**Still nothing is playable.** There is a build, there is now a *picture*
+of a world, and Kyle has approved that picture — but there is no world a
+human can walk into, no client that opens, and no town. The terrain
+preview is evidence about the *art*, not evidence that the *game* works.
+The first milestone to produce something a human can run is the browser
+client, which is now the one next task. Until one of the Phase 0 playtest
+boxes in `docs/SPEC.md § 8` is ticked by a human who ran the thing, this
+project has produced no evidence that it works.
 
 One box *can* be ticked honestly already, because it is a fact rather than a
 feeling: **the toolchain works.** Rust 1.95.0, five crates, 21 tests green,
@@ -90,26 +91,40 @@ bearing technical unknown from the spec, and it is closed.
 
 ### The ONE next task
 
-> **Prove the reuse candidates — by measuring them against our own terrain.**
+> **Get the world into a browser — the first thing a human can run.**
 
-The terrain PoC is done and it answered its own question: **we write our
-own**. `world-factory`'s Voronoi + erosion generator produces land that is
-not mesa country, and retrofitting a mesa profile onto it would be building
-around someone else's shape. Our generator is feature-based (mesas with
-benches, a butte, tilted strata, a cap rock) and it is 400 lines.
+The terrain exists, the textures exist, the art direction is approved, and
+there is still **no window**. Everything after this point — the town, the
+NPC, the horse, block editing, playtest — needs a client to happen in. So
+the next milestone is the client.
 
-The next task is therefore the *reuse audit the spec has been deferring*:
-the spec marks every reuse claim a **candidate** until proven, and there are
-candidates left in `world-factory`, `minecraft-clone` and `world-generator`.
-For each: read the code, state what it would save us, state what it would
-cost us in westernness, and **reject it or adopt it with a reason**. This
-is the last unproven dependency before the game itself can start.
+Scope for the next PR:
+- A **greedy mesher with ambient occlusion**, on the client, over the chunk
+  the server sends (`western-client`). The mesher is the first thing that
+  turns voxels into geometry, and it is where the "not Minecraft" promise is
+  either kept or lost.
+- A **WebGPU renderer** behind the `Renderer` trait that has been sitting
+  there since the scaffold. The trait exists; this is its first real
+  backend.
+- A **dev server** that serves the wasm, the atlas and an HTML shell, and
+  streams the chunk to the client.
+- A **camera you can move** — WASD and mouse look — so the render can be
+  judged *in motion* rather than in a still. The static preview cannot
+  show whether the world reads well to walk through, and walking is the
+  whole game.
+
+Success is: a browser window showing the mesa country from PR #5, with the
+camera in it. Not a game yet — a world you can look around in, which is the
+first thing a human can run.
 
 Two rules for it:
-- **One source of truth for terrain.** We now own it. Anything adopted must
-  feed our generator, not sit beside it.
-- **Measure, do not admire.** A candidate is adopted for a number — lines
-  saved, features gained — or it is rejected.
+- **The client never generates terrain.** It receives chunks. That is the
+  server-authoritative split, and it is the thing that makes a second
+  client work later.
+- **One honest sun.** The preview rasteriser's three face shades and its
+  cast shadows are the reference. The GPU renderer must not quietly add
+  ambient fill to make it prettier — that is exactly the rule the
+  art-direction workbook exists to hold.
   test, because that is how it will be iterated on.
 
 **One thing it will need:** a way to *see* the terrain. The asset pipeline

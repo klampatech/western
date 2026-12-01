@@ -231,21 +231,26 @@ marked with the confidence we actually have.
 
 | Asset | Where | Status | Confidence |
 |---|---|---|---|
-| Rust world-gen: Voronoi + Lloyd relaxation + erosion, **37 biomes** (`BiomeType`) | `~/Development/world-factory` (`src/generation/voronoi.rs`, `src/terrain/biome.rs`) | Verified present in the repo | **Medium.** It is a *map* generator, not voxel chunk generation. Adaptation cost is unknown and is a Phase 0 task. |
-| History sim: societies, settlements, notable figures | `world-factory` (`src/history/`, `src/settlements/`, `src/figures.rs`) | Present | **Medium.** This is the front half of a town generator — needs reading before it can be promised. |
+| ~~Rust world-gen: Voronoi + Lloyd relaxation + erosion, **37 biomes** (`BiomeType`)~~ | `~/Development/world-factory` (`src/generation/voronoi.rs`, `src/terrain/biome.rs`) | **Rejected** — D22 | **None.** It is a *map* generator, not voxel chunk generation, and it does not produce mesa country. Retrofitting a mesa profile onto it would be building around someone else's shape. |
+| ~~History sim: societies, settlements, notable figures~~ | `world-factory` (`src/history/`, `src/settlements/`, `src/figures.rs`) | **Rejected** — D22 | **None.** The town generator is ours, from structure templates and a layout grammar. |
 | WASM + Rust server + real multiplayer in prod; IndexedDB part store (493 MiB cold → 0 bytes warm) | `~/Development/specialists-browser` | In production | **High.** The cold-start trick is exactly what a voxel world needs. |
 | Playwright E2E, screenshot pipeline, R2/OVH/Caddy deploy path | `specialists-browser` / `specialists-web` | In production | **High.** The screenshot pipeline is how we prove playtests without a human in the loop. |
-| Minecraft-like client prototype (JS / Three.js, simplex-noise terrain, block break/place, hotbar) | `~/Development/minecraft-clone` | Prototype from July, **not Rust** | **Low.** Reference only — controls, feel, and a reminder that we have done this once in JS and thrown it away. |
+| ~~Minecraft-like client prototype (JS / Three.js, simplex-noise terrain, block break/place, hotbar)~~ | `~/Development/minecraft-clone` | **Rejected** — D22 | **None.** A JS prototype with a different architecture is a rewrite wearing a disguise. The browser client is written fresh, in Rust, on WebGPU. |
 
 **`specialists-web` is out of scope** (Kyle, 2026-12-01 — *"I wouldn't even look
 at specialists-web honestly"*). No Babylon, no Havok, no ggrs, no reuse of its
 character controller or its netcode. Rapier was chosen on its own merits, not
 as a by-product of reusing that project.
 
-Two candidates remain — `world-factory` (world-gen) and `specialists-browser`
-(browser client, Rust server, IndexedDB cold-start path) — and both are still
-*candidates*. Each gets a Phase 0 proof-of-concept before anything depends
-on it. A candidate we have not proven is not a dependency.
+**One candidate remains:** `specialists-browser` (browser client, Rust server,
+IndexedDB cold-start path). It is still a *candidate* and gets a Phase 0
+proof-of-concept before anything depends on it. A candidate we have not
+proven is not a dependency.
+
+**World-gen and the browser client are ours.** `world-factory` and
+`minecraft-clone` are rejected outright (**D22**): the terrain generator is
+ours, and so is the client. That leaves `specialists-browser` as the only
+thing we might adopt, and it is a *server* concern, not an art one.
 
 ---
 
@@ -708,6 +713,25 @@ decision is not made yet. Rejected: a Blender MCP server; installing Blender
 before anything needs it; painted textures with no way to measure the
 rulebook; a separate 3D application for props.
 
+**D22 — 2026-12-01 — `world-factory` and `minecraft-clone` are rejected as
+reuse sources.**
+Kyle's verdict after looking at the terrain render: *"I honestly don't think
+we should look at re-using anything from those 2 projects. They both had
+different issues of their own."* The terrain proof-of-concept had already
+answered the technical half: `world-factory`'s Voronoi + Lloyd relaxation +
+erosion produces a *map*, not mesa country, and bolting a mesa profile onto
+it would be building around someone else's shape — our feature-based
+generator is a few hundred lines and produces the landform the art direction
+actually asks for. Kyle's judgement closes the aesthetic half: both projects
+had issues of their own, and neither is worth carrying into a game with its
+own identity. Consequence: the reuse table drops two rows, **the world-gen
+is ours and the browser client is written fresh**, and `specialists-browser`
+is untouched — it was not among the two, and it stays a candidate.
+Rejected: keeping `world-factory` as an *idea reference* (it is a map
+generator; a reference to the wrong shape is worse than no reference);
+porting `minecraft-clone` to Rust (a rewrite wearing a disguise is still a
+rewrite).
+
 **D19 — 2026-12-01 — Terrain landforms are discrete features, not a noise
 field.**
 The first terrain generator was one fractal field: a mask decided where
@@ -793,6 +817,21 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-01 — Reuse rejected; the next milestone is a browser that shows
+the world.**
+- Kyle looked at the terrain render and approved it, and rejected reuse of
+  `world-factory` and `minecraft-clone`: *"I honestly don't think we should
+  look at re-using anything from those 2 projects. They both had different
+  issues of their own."* Recorded as **D22**; §6's reuse table now carries
+  two rejected rows and one remaining candidate (`specialists-browser`).
+- The reuse audit is therefore **complete**, and it ends with "we write
+  our own" for both the world-gen and the browser client.
+- That makes the next milestone unambiguous: the first thing a human can
+  **run**. The terrain exists, the textures exist, and there is still no
+  window. Next is the client that renders the world — greedy meshing with
+  ambient occlusion, WebGPU behind the `Renderer` trait, served with the
+  wasm, with a camera you can move.
 
 **2026-12-01 — Terrain proof-of-concept: the west, rendered.**
 - The asset pipeline gained **variants** — 4 tiles per material, chosen in

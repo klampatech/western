@@ -10,6 +10,18 @@ permissions:
   contents: read
 
 jobs:
+  # A broken workflow file makes GitHub register the workflow but fail the
+  # run instantly with zero jobs — and the PR then shows NO checks at all, so
+  # the break is invisible to a reviewer. This job makes workflow-file
+  # breakage show up as a normal red check.
+  workflow-lint:
+    name: workflow-lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # actionlint with no args discovers .github/workflows/* itself.
+      - uses: docker://rhysd/actionlint:1.7.12
+
   # The repo is the source of truth for the spec. This job makes that
   # structural rather than aspirational: it asserts the layout the greenfield
   # pattern depends on, using positive-claim assertions only (never "must not
@@ -56,16 +68,38 @@ jobs:
   build:
     name: build
     runs-on: ubuntu-latest
-    if: ${{ hashFiles('Cargo.toml') != '' }}
     steps:
       - uses: actions/checkout@v4
+
+      # `hashFiles` is not allowed in a job-level `if`, so detect the
+      # workspace in a step and gate the Rust steps on its output. Until
+      # crates/ lands, every Rust step is skipped and this job is a no-op.
+      - name: detect the Rust workspace
+        id: workspace
+        run: |
+          if [ -f Cargo.toml ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Cargo.toml yet — skipping the Rust build steps."
+          fi
+
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.workspace.outputs.present == 'true'
         with:
           components: rustfmt, clippy
+
       - uses: Swatinem/rust-cache@v2
+        if: steps.workspace.outputs.present == 'true'
+
       - name: cargo fmt --check
+        if: steps.workspace.outputs.present == 'true'
         run: cargo fmt --all -- --check
+
       - name: cargo clippy
+        if: steps.workspace.outputs.present == 'true'
         run: cargo clippy --workspace --all-targets -- -D warnings
+
       - name: cargo test
+        if: steps.workspace.outputs.present == 'true'
         run: cargo test --workspace

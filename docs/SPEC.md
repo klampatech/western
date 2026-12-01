@@ -852,6 +852,11 @@ the world.**
 - Decisions recorded: **D19** (feature-based landforms), **D20** (prove the
   terrain by rendering it, and measure the colours), **D21** (Blender is
   deferred to the character stage, with its requirements written down).
+- **Kyle reviewed the render and approved it** — *"this looks great by my
+  eyes"*. The art direction's Phase 0 deliverable is therefore closed for
+  terrain as well as for textures: the palette, the materials, the landform
+  and the lighting are all settled, and a later session should not re-open
+  them.
 - **The character is still open** and Blender/MCP is the tool for it, but
   the stage has not arrived.
 

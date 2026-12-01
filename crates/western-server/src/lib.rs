@@ -6,6 +6,7 @@
 //! the multiplayer path are the same code, and a second player can join
 //! a world that already exists without anything being rewritten.
 
+pub mod serve;
 pub mod session;
 
 pub use session::Session;

@@ -6,6 +6,15 @@
 //! is behind a trait or a pure function so the client can be tested
 //! headlessly, which is how the screenshot harness will drive it.
 
+pub mod camera;
+pub mod mesher;
 pub mod render;
+pub mod world;
 
+#[cfg(target_arch = "wasm32")]
+pub mod app;
+
+pub use camera::{Camera, CameraSettings, Input, Keys};
+pub use mesher::{Mesh, Mesher};
 pub use render::{NullRenderer, RenderFrame, Renderer};
+pub use world::ClientWorld;

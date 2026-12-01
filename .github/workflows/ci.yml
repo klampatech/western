@@ -136,6 +136,23 @@ jobs:
         if: steps.workspace.outputs.present == 'true'
         run: cargo build --target wasm32-unknown-unknown -p western-client
 
+      # A browser cannot load a wasm module that talks to JavaScript
+      # without the glue that wasm-bindgen generates: a client that
+      # builds but has no glue is a client that cannot start, and the
+      # build would still be green. The CLI and the crate must be the
+      # same version, so the version comes from Cargo.lock rather than
+      # from a hard-coded number that drifts.
+      - name: install wasm-bindgen-cli
+        if: steps.workspace.outputs.present == 'true'
+        run: |
+          version=$(awk '/^name = "wasm-bindgen"$/{getline; print $3; exit}' Cargo.lock | tr -d '"')
+          echo "Installing wasm-bindgen-cli $version"
+          cargo install wasm-bindgen-cli --version "$version" --locked
+
+      - name: the browser client's glue generates
+        if: steps.workspace.outputs.present == 'true'
+        run: bash tools/build-client.sh
+
       # The client predicts the local player with the *same* physics the
       # server runs, so the physics engine has to exist on both sides. This
       # step is the guard on that: if Rapier ever stops building for wasm,

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>western</title>
+<style>
+  :root {
+    --bone: #e3d5b4;
+    --rust: #7b5647;
+    /* The palette's sky teal, so the page does not flash a different
+       colour before the client starts. */
+    --sky: #6fa8a7;
+    --ink: #2a2a33;
+  }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--sky);
+    color: var(--bone);
+    font: 14px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+    overflow: hidden;
+  }
+  #canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+  #panel {
+    position: fixed;
+    top: 12px; left: 12px;
+    padding: 10px 14px;
+    background: rgba(24, 20, 28, 0.78);
+    border: 1px solid rgba(227, 213, 180, 0.22);
+    border-radius: 3px;
+    pointer-events: none;
+    max-width: 30rem;
+  }
+  #panel h1 { margin: 0 0 6px; font-size: 13px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--bone); }
+  #panel p { margin: 2px 0; color: rgba(227, 213, 180, 0.66); }
+  kbd {
+    background: rgba(227, 213, 180, 0.14);
+    border: 1px solid rgba(227, 213, 180, 0.3);
+    border-radius: 2px;
+    padding: 0 4px;
+    font-size: 12px;
+  }
+  #log { position: fixed; bottom: 12px; left: 12px; color: rgba(24, 20, 28, 0.7); }
+  #log p { margin: 0; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="panel">
+  <h1>western</h1>
+  <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk &nbsp; <kbd>space</kbd> up &nbsp; <kbd>shift</kbd> down</p>
+  <p>click to look around</p>
+</div>
+<div id="log"></div>
+<script type="module">
+import init from './western_client.js';
+init().catch((e) => {
+  document.getElementById('log').innerHTML = '<p>' + e + '</p>';
+  console.error(e);
+});
+</script>
+</body>
+</html>

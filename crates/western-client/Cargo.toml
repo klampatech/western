@@ -15,3 +15,38 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 western-core = { workspace = true }
 western-world = { workspace = true }
+glam = "0.29"
+serde_json = "1"
+
+# The browser-only half. The WebGPU renderer, the canvas and the input
+# events only exist on wasm, and keeping them off the native build means
+# the native test suite does not have to compile a graphics stack.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+  "Document",
+  "Element",
+  "Event",
+  "EventTarget",
+  "HtmlCanvasElement",
+  "HtmlElement",
+  "KeyboardEvent",
+  "MouseEvent",
+  "Performance",
+  "Request",
+  "RequestInit",
+  "RequestMode",
+  "Response",
+  "Window",
+  "WebGl2RenderingContext",
+  "WebGlBuffer",
+  "WebGlProgram",
+  "WebGlShader",
+  "WebGlTexture",
+  "WebGlUniformLocation",
+  "WebGlVertexArrayObject",
+  "console",
+  "Location",
+] }

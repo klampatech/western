@@ -19,7 +19,94 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 
 ---
 
-## ⚠️ CURRENT STATE — 2026-12-01 (spec v1.1)
+## ⚠️ CURRENT STATE — 2026-12-01 (after PR #6, the browser client)
+
+**Phase:** 0 — proof. **A human can now run the world.**
+**Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
+**Canonical spec:** `docs/SPEC.md` (**D23–D25** added)
+**Code written:** five crates, **88 passing tests**, `cargo fmt` and
+`clippy -D warnings` clean, the client builds to wasm, and **a browser
+window shows the mesa country with the camera in it.**
+
+### What exists now
+
+- `crates/western-client` — the browser client. A **greedy mesher** with
+  ambient occlusion and per-corner cast shadows, a **WebGL2 renderer**
+  behind the `Renderer` trait, a **camera** (WASD + mouse look), and a
+  `ClientWorld` that builds from what the server sent.
+- `crates/western-server` — the dev server (`--serve`). It generates the
+  terrain with the real generator, encodes it with the real wire format,
+  and serves the wasm, the glue, the atlas, the block table, the chunk and
+  an HTML shell.
+- `crates/western-core` — the atlas manifest and the wire format, declared
+  once so the writer and the reader cannot drift.
+- `assets/web/index.html` — the page.
+- `tools/build-client.sh` — builds the client **and** the wasm-bindgen glue
+  (a client that builds but has no glue cannot start).
+
+### How to run it
+
+```bash
+cd ~/Development/western
+bash tools/build-client.sh          # builds the wasm and the glue
+cargo run -p western-server -- --serve --addr 0.0.0.0:8099
+# then open http://127.0.0.1:8099/
+```
+
+`?debug=1|2|3` shows the atlas, the light and the texture coordinates.
+`?cam=x,y,z&look=x,y,z` puts the camera anywhere.
+
+### What does not exist
+
+**No town, no block editing, no collision, no persistence, no netcode, no
+character.** The camera flies through rock. The world is **one 16×16
+chunk** — a postage stamp. There is no second player.
+
+### Playtest status
+
+**A human can open a browser tab and walk around the mesa country.** That
+is the first thing a human can run, and it is one Phase 0 box honestly
+ticked. It is not a game yet: nothing can be changed, nothing persists,
+there is no town, and the camera has no body.
+
+The picture was judged by looking at it, and measured: the sky reads
+exactly the palette's `#6fa8a7`, the shade pulls toward the palette's
+violet `#4a3357`, and the sunlit rock is within 58 RGB units of the
+canyon red `#b5502b`.
+
+### The ONE next task
+
+> **Make the world bigger than one chunk — the client fetches the chunks
+> around the camera.**
+
+Everything else is downstream of this. A player with collision would fall
+off the edge of a 16-block world; the town does not fit in 16 blocks; and
+the vista (the fog the art direction asks for) only exists once there is
+something to see into the distance. The server already generates real
+terrain, so this is the wire format earning its keep: the client asks for
+the chunks around it, meshes them, and the world grows.
+
+Scope: the server serves a neighbourhood of chunks; the client requests
+them by camera position, meshes them, and unloads what it walks away from;
+the horizon stops being a cliff edge.
+
+### Still open
+
+- **The sky and the fog** — the art direction's open question. The client
+  has a flat teal sky. A vista needs the fog.
+- **The character** — the open question, and where Blender/MCP becomes
+  necessary (**D21**).
+- **Props** — proposed as box models, not built.
+- **WebGPU** — the second backend behind the `Renderer` trait (**D23**).
+  Not a game milestone; a technical parity one.
+
+### Blockers / waiting on
+
+- **Kyle: review PR #6.** Nothing else is blocked.
+
+---
+
+## ⚠️ SUPERSEDED — 2026-12-01 (spec v1.1)
 
 **Phase:** 0 — proof (scoped, **scaffolded, no system built yet**)
 **Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
@@ -182,6 +269,36 @@ New entries go directly below this line, newest first.
 ---
 
 ## Log
+
+### 2026-12-01 — The browser client (PR #6)
+
+- **The first thing a human can run.** Rust → wasm, served by the Rust
+  server; a browser window showing the mesa country with the camera in it,
+  walking with WASD and looking with the mouse. Verified by driving the
+  real page in a real browser and looking at the frames — and by
+  measuring the colours.
+- **The client owns nothing** (**D24**): it fetches the manifest, the
+  block table, one chunk and the atlas pixels. The chunk is 4,727 bytes
+  on the wire and meshes to 2,684 faces. This is the server-authoritative
+  split arriving early, so single-player and multiplayer stay the same
+  code.
+- **WebGL2 first, WebGPU next** (**D23**): the verification browser has no
+  WebGPU adapter, so a WebGPU client could not be proved before handover.
+- **The lighting matches the approved palette** (**D25**): the mesher owns
+  the light, the renderer owns the palette, the sky measures exactly
+  `#6fa8a7`, the shade is the palette's violet `#4a3357`.
+- **Four bugs that only a picture could catch** — each is now a test: the
+  atlas was flipped twice and sampled the empty half of the grid; the
+  quads were wound the wrong way and the GPU drew the inside of the world;
+  the shadow ray started inside the block and made a checkerboard of false
+  shadows; the shadow was cast per face, so a terrace step's shadow edge
+  snapped on and off.
+- **Not yet:** collision, block editing, persistence, more than one chunk,
+  the town, the netcode, the character.
+- Spec drift: **D23, D24, D25** added; §5's rendering row corrected; §7's
+  verified facts extended; §8's playtest list honestly half-ticked; §10
+  gained the sky/fog question.
+- Next task: **the client fetches the chunks around the camera.**
 
 ### 2026-12-01 — Spec v1.1: the six questions answered, Phase 0 re-scoped
 

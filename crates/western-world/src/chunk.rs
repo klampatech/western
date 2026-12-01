@@ -43,6 +43,30 @@ impl Chunk {
         self.pos
     }
 
+    /// Build a chunk from flat block data.
+    ///
+    /// The flat order is the chunk's own storage order: y-major, then z,
+    /// then x, so a vertical column is contiguous. It is the order the
+    /// wire format uses too.
+    pub fn from_flat(pos: ChunkPos, blocks: &[u16]) -> Chunk {
+        let mut chunk = Chunk::new(pos, BlockId::from_raw(0));
+        for (index, raw) in blocks.iter().enumerate() {
+            let x = index % CHUNK_SIZE;
+            let z = (index / CHUNK_SIZE) % CHUNK_SIZE;
+            let y = index / (CHUNK_SIZE * CHUNK_SIZE);
+            if y >= CHUNK_HEIGHT {
+                break;
+            }
+            chunk.set(x, y, z, BlockId::from_raw(*raw));
+        }
+        chunk
+    }
+
+    /// The chunk's blocks in the flat storage order.
+    pub fn to_flat(&self) -> Vec<u16> {
+        self.blocks.iter().map(|b| b.raw()).collect()
+    }
+
     /// Read a block. Returns `None` for out-of-range coordinates rather
     /// than panicking — chunk-edge reads are normal, not exceptional.
     pub fn get(&self, x: usize, y: usize, z: usize) -> Option<BlockId> {

@@ -1,10 +1,18 @@
 name: CI
 
 on:
+  # Push to main only — this is the post-merge signal.
   push:
     branches: [main]
+  # Pull request to ANY base branch, deliberately unfiltered. A `branches:
+  # [main]` filter here evaluates against the PR's BASE branch, so a PR
+  # stacked on another feature branch (PR #2 is based on docs/initial-spec)
+  # would run NO checks at all — and a PR with no checks is indistinguishable
+  # from a PR whose workflow is broken. That invisibility is the exact
+  # failure this repo's CI exists to prevent, so the filter stays off.
   pull_request:
-    branches: [main]
+  # Manual re-run, for when a runner hiccups and you need the answer now.
+  workflow_dispatch:
 
 permissions:
   contents: read

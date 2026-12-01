@@ -147,6 +147,44 @@ palette choice into a **gameplay-readable language**, which is worth more than
 a handsome sky. Its 7.15% green was in contiguous strips — that is the target
 behaviour, not an accident.
 
+
+## World rules — what building the terrain taught us
+
+The five rules above are about *textures*. Building the terrain generator
+forced three more, and they turned out to be the rules that decide whether
+the game reads as the west. Each one is here because it was measured, not
+because it sounds right.
+
+**W1 — Green follows the water, not a noise threshold.** A threshold on
+the surface noise put green on **45% of the ground** — the west became a
+meadow and the rulebook's central claim was dead. The rule that works is
+mechanical: green grows where the ground is *lower than its surroundings*
+— a drainage, a seep, the floor of a wash — and nowhere else. Under 16%
+of the surface, and it means something when you find it.
+
+**W2 — Every mesa wears a pale cap rock.** The mesa top is not red dirt.
+It is bone-coloured sandstone, fine-grained and *never banded*, because a
+flat bench is a weathered surface, not a section through rock. This is the
+single most recognisable feature of the country: without it the land is
+generic hills in the right colours, and with it the land is immediately
+somewhere specific.
+
+**W3 — The strata are tilted.** A band boundary that is perfectly level
+reads as a painted stripe. The bands are displaced by a slow warp, so a
+cliff face shows geology that has been tilted and eroded — the difference
+between a layer cake and a rock.
+
+### How these were found
+
+None of the three came from an argument. They came from rendering the
+terrain and measuring it: `asset-gen render-terrain` draws a 44×44-column
+region in software, one sun, cast shadows, textured from the real atlas.
+Five cycles of render → critique → fix. The cap rock is the clearest
+example — it *looked* like concrete, so it was measured, and it came back
+`#938975` at saturation 0.20 against a cream target of `#d8b98a` at 0.36.
+The banding pattern was desaturating it. Judging by eye would have missed
+that and blamed the palette.
+
 ## Rejected on purpose
 
 - **Wild-west movie poster / sepia rifle-and-stars** — pastiche, not a place.

@@ -62,6 +62,19 @@ pub enum RegistryError {
     Full,
 }
 
+impl std::error::Error for RegistryError {}
+
+impl std::fmt::Display for RegistryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RegistryError::DuplicateName(name) => {
+                write!(f, "a block named '{name}' is already registered")
+            }
+            RegistryError::Full => write!(f, "the block registry is full"),
+        }
+    }
+}
+
 /// Layer 1's block registry.
 ///
 /// This is *the seam* the spec calls for: Layer 2 content registers into

@@ -11,14 +11,17 @@ Built in Rust, played in a browser.
 
 ## Status
 
-**Pre-implementation.** This repo currently contains a specification, not a
-build. No game code has been written.
+**Early implementation.** The workspace exists, the terrain generator
+works, and the textures are generated rather than painted — but there is
+still no game to play.
 
 | | |
 |---|---|
 | Canonical spec | [`docs/SPEC.md`](docs/SPEC.md) — **the source of truth** |
 | Session log | [`HANDOFF.md`](HANDOFF.md) |
-| Phase | 0 — proof (6–8 weeks), scoped but not started |
+| The terrain | [`assets/preview/terrain.png`](assets/preview/terrain.png) — rendered by `cargo run -p asset-gen -- render-terrain` |
+| The art rules | [`docs/ART-DIRECTION.md`](docs/ART-DIRECTION.md) |
+| Phase | 0 — proof (6–8 weeks), in progress |
 | Discussion | Discord `#western-game` |
 
 ## What the game is
@@ -45,9 +48,13 @@ game, it is Layer 1. If it only makes sense in a western, it is Layer 2.**
   server-side and shipped with chunks.
 - WebGPU via wgpu, renderer behind a trait.
 - WebTransport: datagrams for entity state, reliable stream for block edits.
-- World-gen adapted from `world-factory`'s Rust generator (Voronoi + erosion +
-  37 biomes); towns from hand-authored structure templates and a layout
-  grammar.
+- **Our own** world-gen: feature-based landforms — flat-topped mesas with
+  erosion benches, buttes, tilted strata, a bone cap rock, dry washes and
+  green only in drainage. Rejected: adapting `world-factory`'s Voronoi +
+  erosion generator, which produces land that is not mesa country.
+- Textures **generated, not painted**, from a Rust generator whose output is
+  checked against the art-direction rules at build time.
+- Towns from hand-authored structure templates and a layout grammar.
 
 ## Legal
 
@@ -59,8 +66,9 @@ or later.** All assets are original.
 
 ```
 crates/          western-core | western-world | western-server | western-client | western-sim
-assets/          original textures, models, audio
-tools/           asset pipeline, screenshot + playtest harness, vault sync
+assets/textures/ generated texture atlas + manifest (committed output)
+assets/preview/  review sheets and the terrain render (committed output)
+tools/asset-gen/ the texture generator, the terrain preview renderer, vault sync
 docs/SPEC.md     the canonical specification
 HANDOFF.md       session log and live state
 ```

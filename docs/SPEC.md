@@ -306,11 +306,17 @@ cannot drift apart.
 
 Props are **boxes described as data**, which expresses the scale-hierarchy
 rule natively — a building with quarter-block window frames and eighth-block
-roof shingles is a list of boxes at more than one scale. Blender is not
-installed and no Blender MCP is used: MCP drives a live Blender session,
-which is not reproducible and does not run unattended, and for props we do
-not need Blender at all. The **character** is the one thing that might
-change that, and it is still an open question.
+roof shingles is a list of boxes at more than one scale.
+
+**Blender is not installed and no Blender MCP is used.** The reason is not
+that Blender is bad — it is that nothing consumes it yet. Terrain and
+tileable textures do not need it: the Rust generator produced the atlas
+and the terrain preview without it, faster, reproducibly, and with the
+art-direction rules enforceable by CI. MCP drives a *live* Blender session,
+which does not run unattended and does not produce a reproducible artefact
+from source. The **character** is the one thing that might change this,
+and the requirements that stage must meet are written down in **D21** so
+the choice is not reopened blindly.
 
 ### What is already verified true
 
@@ -332,10 +338,23 @@ The scaffold exists and these are **measured facts, not intentions**
   registration in a registry, not an edit to the core.
 - **The renderer is behind a trait from day one**, with a second backend
   implemented in a test to prove the trait is genuinely open.
-- **The texture atlas generates deterministically.** 16 materials, 32×32
-  tiles, byte-identical output on every run — verified by SHA256 across
-  three generations and enforced by a CI step that regenerates the atlas
-  and diffs it against the committed file. 48 art-direction checks pass.
+- **The texture atlas generates deterministically.** 21 materials in 4
+  variants each, 32×32 tiles in a 512×512 grid, byte-identical output on
+  every run — verified by SHA256 across independent generations and
+  enforced by a CI step that regenerates the atlas and diffs it against the
+  committed file. 252 art-direction checks pass.
+- **The terrain generator produces mesa country, and it was proved by
+  looking.** A 44×44-column region renders to a PNG in software, with one
+  sun and cast shadows, textured from the real atlas. Five render→critique
+  →fix cycles got it from "generic voxel hills" to flat-topped mesas with
+  erosion benches, a bone cap rock, tilted strata and green only in
+  drainage. The render is in `assets/preview/terrain.png`.
+- **Colours are measured from the render, not judged by eye.** The cap
+  rock measured `#938975` (saturation 0.20) against a cream target of
+  `#d8b98a` (0.36) — the *strata banding pattern* was desaturating the
+  cap rock, not the palette. A dedicated unbanded `cap_rock` material
+  brought it to `#9b8a6a` (0.31). Judging it by eye would have missed
+  that entirely.
 
 ---
 
@@ -689,6 +708,59 @@ decision is not made yet. Rejected: a Blender MCP server; installing Blender
 before anything needs it; painted textures with no way to measure the
 rulebook; a separate 3D application for props.
 
+**D19 — 2026-12-01 — Terrain landforms are discrete features, not a noise
+field.**
+The first terrain generator was one fractal field: a mask decided where
+mesas were, and a quantised version of the same field made the benches.
+It could be tuned until it looked right, but it could not be *asked* for
+anything — every tweak moved every other thing in the world, and the
+result was a plateau with cliffs around it, which reads as a slice of cake
+rather than as a place. Replaced with **feature-based landforms**: a
+deterministic generator (SplitMix64 from the seed) places three mesas and
+one butte, each mesa with a flat top, a steep riser, an optional erosion
+bench and a talus slope, and the plain beneath them is a gentle fbm.
+Consequence: the generator can now be asked for a mesa *here*, *that wide*,
+with *a bench at that height*. Rejected: tuning a single noise field until
+it looked right (uncontrollable, and it could not produce a named
+landform); a purely procedural heightmap (no flat tops, no benches — which
+is the thing that makes a mesa a mesa).
+
+**D20 — 2026-12-01 — The terrain is proved by a headless render, and its
+colours are measured rather than judged.**
+`asset-gen render-terrain` renders a 44×44-column region isometrically in
+software — textured from the real atlas, lit by one sun, with cast
+shadows — and writes `assets/preview/terrain.png`. Colours are then read
+back out of the PNG and checked against the palette. Consequence: the art
+direction is enforceable at the level of a whole *scene*, not only a tile,
+and "it looks right" becomes a number. This is how the cap rock was caught
+(§7). The proof-of-concept took five render→critique→fix cycles, and the
+critique was the work: the first render was a cake slice, the second had
+no sun and no cap rock, the third had a cap rock that had swallowed the
+whole map. Rejected: judging the terrain from numbers alone (a generator
+can satisfy every check and still be a lump); shipping a render nobody
+looked at.
+
+**D21 — 2026-12-01 — Blender/MCP is deferred to the character stage, and the
+requirements it must meet are written down now.**
+Kyle asked whether the character model needs Blender setup. Answer: not
+yet, and not for what exists today. Terrain and tileable textures are
+better served by the deterministic Rust generator, which is reproducible,
+runs in CI and enforces the rulebook. What Blender is *for* is the
+character and complex prop meshes — and the stage has not arrived, because
+the character treatment is still open (a voxelised human reads as a
+minifig). The requirements for that stage, recorded so the decision is not
+reopened without evidence: **(1)** the character must not read as a
+voxelised minifig — that is the whole reason to reach for a mesh;
+**(2)** the output must be consumable by the voxel pipeline, either a
+block grid or a low-poly mesh that is remeshed to blocks, so the game
+still runs on cubes; **(3)** the pipeline must be reproducible from source
+— by a scripted command or in CI — because a live MCP session is neither,
+and an unreproducible asset is an unreviewable one; **(4)** glTF in, glTF
+out, with the generated atlas as the shared texture source. Rejected:
+installing Blender now (nothing consumes it); driving Blender through MCP
+for textures (the generator already does that, and does it
+reproducibly).
+
 **D17 — 2026-12-01 — The workspace is scaffolded, and Rapier's wasm build is
 verified.**
 The five crates in § 7 exist, build, and have 21 passing tests. Consequence:
@@ -721,6 +793,28 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-01 — Terrain proof-of-concept: the west, rendered.**
+- The asset pipeline gained **variants** — 4 tiles per material, chosen in
+  game by hashing the block's world position, so a cliff is not a wall of
+  identical bricks. The atlas is now 21 materials in a 512×512 grid.
+- The noise module moved from the asset tool into `western-core`, because
+  the *game* needs it for terrain and both must speak the same dialect.
+- `western-world` gained a **terrain generator**: discrete mesas with
+  benches, a butte, a gentle plain, dry washes, tilted strata, a bone cap
+  rock, and green only in sheltered drainage. 53 workspace tests pass.
+- `asset-gen` gained a **software isometric renderer** and a
+  `render-terrain` command, so the terrain can be looked at without a
+  game, a GPU or a browser.
+- Five render→critique→fix cycles. What each one caught: a cake slice
+  with a pale water slab; speckled textures from minifying without a
+  filter; no sun and no cast shadows; a cap rock that swallowed the whole
+  map; and green on 45% of the ground. All five are fixed.
+- Decisions recorded: **D19** (feature-based landforms), **D20** (prove the
+  terrain by rendering it, and measure the colours), **D21** (Blender is
+  deferred to the character stage, with its requirements written down).
+- **The character is still open** and Blender/MCP is the tool for it, but
+  the stage has not arrived.
 
 **2026-12-01 — Repo created, spec v1.**
 - Repo `klampatech/western` created (public); `~/Development/western` initialised.

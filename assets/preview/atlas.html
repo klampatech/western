@@ -22,12 +22,14 @@
     background: #1e1d22; border: 1px solid #33303a; border-radius: 9px;
     overflow: hidden;
   }
+  .variants { display: flex; border-bottom: 1px solid #33303a; }
   .swatch {
     width: 100%; aspect-ratio: 1 / 1;
     background-repeat: no-repeat;
     image-rendering: pixelated;
-    border-bottom: 1px solid #33303a;
   }
+  .variants .swatch { border-right: 1px solid rgba(0,0,0,0.35); }
+  .variants .swatch:last-child { border-right: 0; }
   .name { padding: 9px 11px 2px; font-size: 12.5px; font-weight: 560; }
   .desc { padding: 0 11px 11px; font-size: 11.5px; color: #948c7e; }
   .meta { color: #7d7568; font-size: 11px; padding: 0 11px 11px; }
@@ -36,103 +38,238 @@
 </head>
 <body>
 <h1>western — texture atlas</h1>
-<p class="sub">16 materials &middot; 8-tile grid &middot; 256&times;256 px &middot; generated, not painted</p>
+<p class="sub">21 materials &middot; 4 variants each &middot; 16-tile grid &middot; 512&times;512 px &middot; generated, not painted</p>
 <div class="grid">
 <div class="m">
-<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:800% 800%;background-position:0.000% 0.000%"></div>
-<div class="name">red_rock</div>
-<div class="desc">Layered red sandstone — the butte, the canyon, the cliffs</div>
-<div class="meta">tile 0 &middot; opaque &middot; no green</div>
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:53.333% 20.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:60.000% 20.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:66.667% 20.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:73.333% 20.000%"></div>
+</div>
+<div class="name">adobe_brick</div>
+<div class="desc">Mud brick under the plaster — the wall beneath the wash</div>
+<div class="meta">4 variants &middot; opaque &middot; no green</div>
 </div>
 <div class="m">
-<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:800% 800%;background-position:14.286% 0.000%"></div>
-<div class="name">sandstone</div>
-<div class="desc">Pale buff sandstone, the softer band above the red rock</div>
-<div class="meta">tile 1 &middot; opaque &middot; no green</div>
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:53.333% 0.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:60.000% 0.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:66.667% 0.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:73.333% 0.000%"></div>
 </div>
-<div class="m">
-<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:800% 800%;background-position:28.571% 0.000%"></div>
 <div class="name">adobe_plaster</div>
 <div class="desc">Lime-washed adobe over mud brick — the town walls</div>
-<div class="meta">tile 2 &middot; opaque &middot; no green</div>
+<div class="meta">4 variants &middot; opaque &middot; no green</div>
 </div>
 <div class="m">
-<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:800% 800%;background-position:42.857% 0.000%"></div>
-<div class="name">weathered_plank</div>
-<div class="desc">Grey-brown sawn timber — fences, decking, wagon beds</div>
-<div class="meta">tile 3 &middot; opaque &middot; no green</div>
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:26.667% 13.333%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:33.333% 13.333%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:40.000% 13.333%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:46.667% 13.333%"></div>
 </div>
-<div class="m">
-<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:800% 800%;background-position:57.143% 0.000%"></div>
-<div class="name">bleached_board</div>
-<div class="desc">Sun-bleached timber — frontier false fronts, sun-faded</div>
-<div class="meta">tile 4 &middot; opaque &middot; no green</div>
-</div>
-<div class="m">
-<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:800% 800%;background-position:71.429% 0.000%"></div>
-<div class="name">charcoal_timber</div>
-<div class="desc">Burnt timber — creek bottoms, chimney stacks, posts</div>
-<div class="meta">tile 5 &middot; opaque &middot; no green</div>
-</div>
-<div class="m">
-<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:800% 800%;background-position:85.714% 0.000%"></div>
-<div class="name">ochre_paint</div>
-<div class="desc">Faded ochre paint over board — the painted sign</div>
-<div class="meta">tile 6 &middot; opaque &middot; no green</div>
-</div>
-<div class="m">
-<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:800% 800%;background-position:100.000% 0.000%"></div>
-<div class="name">rusted_metal</div>
-<div class="desc">Rusted riveted plate — tin roofs, troughs, tools</div>
-<div class="meta">tile 7 &middot; opaque &middot; no green</div>
-</div>
-<div class="m">
-<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:800% 800%;background-position:0.000% 14.286%"></div>
-<div class="name">straw</div>
-<div class="desc">Dry straw and thatch — roofing, bedding, feed</div>
-<div class="meta">tile 8 &middot; opaque &middot; no green</div>
-</div>
-<div class="m">
-<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:800% 800%;background-position:14.286% 14.286%"></div>
 <div class="name">alkali_white</div>
 <div class="desc">Cracked salt crust — the alkali flats</div>
-<div class="meta">tile 9 &middot; opaque &middot; no green</div>
+<div class="meta">4 variants &middot; opaque &middot; no green</div>
 </div>
 <div class="m">
-<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:800% 800%;background-position:28.571% 14.286%"></div>
-<div class="name">cracked_stone</div>
-<div class="desc">Broken grey stone — foundations, well curbs, canyon floor</div>
-<div class="meta">tile 10 &middot; opaque &middot; no green</div>
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:0.000% 6.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:6.667% 6.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:13.333% 6.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:20.000% 6.667%"></div>
+</div>
+<div class="name">bleached_board</div>
+<div class="desc">Sun-bleached timber — frontier false fronts, sun-faded</div>
+<div class="meta">4 variants &middot; opaque &middot; no green</div>
 </div>
 <div class="m">
-<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:800% 800%;background-position:42.857% 14.286%"></div>
-<div class="name">red_dirt</div>
-<div class="desc">Dry red-brown earth — the trail, the dug ground</div>
-<div class="meta">tile 11 &middot; opaque &middot; no green</div>
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:0.000% 33.333%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:6.667% 33.333%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:13.333% 33.333%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:20.000% 33.333%"></div>
 </div>
-<div class="m">
-<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:800% 800%;background-position:57.143% 14.286%"></div>
-<div class="name">sand</div>
-<div class="desc">Fine pale sand — creek beds, the wash</div>
-<div class="meta">tile 12 &middot; opaque &middot; no green</div>
-</div>
-<div class="m">
-<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:800% 800%;background-position:71.429% 14.286%"></div>
-<div class="name">water</div>
-<div class="desc">Water — the one place green is allowed to live</div>
-<div class="meta">tile 13 &middot; translucent &middot; green allowed</div>
-</div>
-<div class="m">
-<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:800% 800%;background-position:85.714% 14.286%"></div>
-<div class="name">window_glass</div>
-<div class="desc">Window glass, dusty and old</div>
-<div class="meta">tile 14 &middot; translucent &middot; no green</div>
-</div>
-<div class="m">
-<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:800% 800%;background-position:100.000% 14.286%"></div>
 <div class="name">cactus</div>
 <div class="desc">Cactus skin — sage, never grass-green</div>
-<div class="meta">tile 15 &middot; opaque &middot; green allowed</div>
+<div class="meta">4 variants &middot; opaque &middot; green allowed</div>
+</div>
+<div class="m">
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:0.000% 26.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:6.667% 26.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:13.333% 26.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:20.000% 26.667%"></div>
+</div>
+<div class="name">cap_rock</div>
+<div class="desc">The bone-coloured bench on top of a mesa — fine grained, never banded</div>
+<div class="meta">4 variants &middot; opaque &middot; no green</div>
+</div>
+<div class="m">
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:26.667% 6.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:33.333% 6.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:40.000% 6.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:46.667% 6.667%"></div>
+</div>
+<div class="name">charcoal_timber</div>
+<div class="desc">Burnt timber — creek bottoms, chimney stacks, posts</div>
+<div class="meta">4 variants &middot; opaque &middot; no green</div>
+</div>
+<div class="m">
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:53.333% 13.333%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:60.000% 13.333%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:66.667% 13.333%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:73.333% 13.333%"></div>
+</div>
+<div class="name">cracked_stone</div>
+<div class="desc">Broken grey stone — foundations, well curbs, canyon floor</div>
+<div class="meta">4 variants &middot; opaque &middot; no green</div>
+</div>
+<div class="m">
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:80.000% 20.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:86.667% 20.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:93.333% 20.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:100.000% 20.000%"></div>
+</div>
+<div class="name">dry_grass</div>
+<div class="desc">Dry bunch grass — the one cultivated green, and it is sage, not lawn</div>
+<div class="meta">4 variants &middot; opaque &middot; green allowed</div>
+</div>
+<div class="m">
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:53.333% 6.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:60.000% 6.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:66.667% 6.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:73.333% 6.667%"></div>
+</div>
+<div class="name">ochre_paint</div>
+<div class="desc">Faded ochre paint over board — the painted sign</div>
+<div class="meta">4 variants &middot; opaque &middot; no green</div>
+</div>
+<div class="m">
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:80.000% 13.333%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:86.667% 13.333%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:93.333% 13.333%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:100.000% 13.333%"></div>
+</div>
+<div class="name">red_dirt</div>
+<div class="desc">Dry red-brown earth — the trail, the dug ground</div>
+<div class="meta">4 variants &middot; opaque &middot; no green</div>
+</div>
+<div class="m">
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:0.000% 0.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:6.667% 0.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:13.333% 0.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:20.000% 0.000%"></div>
+</div>
+<div class="name">red_rock</div>
+<div class="desc">Layered red sandstone — the butte, the canyon, the cliffs</div>
+<div class="meta">4 variants &middot; opaque &middot; no green</div>
+</div>
+<div class="m">
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:26.667% 20.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:33.333% 20.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:40.000% 20.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:46.667% 20.000%"></div>
+</div>
+<div class="name">red_rock_dark</div>
+<div class="desc">The dark iron band below the red rock — the lower strata</div>
+<div class="meta">4 variants &middot; opaque &middot; no green</div>
+</div>
+<div class="m">
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:0.000% 20.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:6.667% 20.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:13.333% 20.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:20.000% 20.000%"></div>
+</div>
+<div class="name">red_rock_pale</div>
+<div class="desc">The pale ochre band above the red rock — the upper strata</div>
+<div class="meta">4 variants &middot; opaque &middot; no green</div>
+</div>
+<div class="m">
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:80.000% 6.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:86.667% 6.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:93.333% 6.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:100.000% 6.667%"></div>
+</div>
+<div class="name">rusted_metal</div>
+<div class="desc">Rusted riveted plate — tin roofs, troughs, tools</div>
+<div class="meta">4 variants &middot; opaque &middot; no green</div>
+</div>
+<div class="m">
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:26.667% 26.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:33.333% 26.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:40.000% 26.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:46.667% 26.667%"></div>
+</div>
+<div class="name">sand</div>
+<div class="desc">Fine pale sand — creek beds, the wash</div>
+<div class="meta">4 variants &middot; opaque &middot; no green</div>
+</div>
+<div class="m">
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:26.667% 0.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:33.333% 0.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:40.000% 0.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:46.667% 0.000%"></div>
+</div>
+<div class="name">sandstone</div>
+<div class="desc">Pale buff sandstone, the softer band above the red rock</div>
+<div class="meta">4 variants &middot; opaque &middot; no green</div>
+</div>
+<div class="m">
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:0.000% 13.333%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:6.667% 13.333%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:13.333% 13.333%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:20.000% 13.333%"></div>
+</div>
+<div class="name">straw</div>
+<div class="desc">Dry straw and thatch — roofing, bedding, feed</div>
+<div class="meta">4 variants &middot; opaque &middot; no green</div>
+</div>
+<div class="m">
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:53.333% 26.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:60.000% 26.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:66.667% 26.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:73.333% 26.667%"></div>
+</div>
+<div class="name">water</div>
+<div class="desc">Water — the one place green is allowed to live</div>
+<div class="meta">4 variants &middot; translucent &middot; green allowed</div>
+</div>
+<div class="m">
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:80.000% 0.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:86.667% 0.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:93.333% 0.000%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:100.000% 0.000%"></div>
+</div>
+<div class="name">weathered_plank</div>
+<div class="desc">Grey-brown sawn timber — fences, decking, wagon beds</div>
+<div class="meta">4 variants &middot; opaque &middot; no green</div>
+</div>
+<div class="m">
+<div class="variants">
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:80.000% 26.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:86.667% 26.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:93.333% 26.667%"></div>
+<div class="swatch" style="background-image:url(../textures/atlas.png);background-size:1600% 1600%;background-position:100.000% 26.667%"></div>
+</div>
+<div class="name">window_glass</div>
+<div class="desc">Window glass, dusty and old</div>
+<div class="meta">4 variants &middot; translucent &middot; no green</div>
 </div>
 </div>
 <footer>Generated by <code>tools/asset-gen</code> from the rulebook in <code>docs/ART-DIRECTION.md</code>. The same command regenerates this byte for byte, which is what lets CI fail if the committed atlas has drifted from its source.</footer>

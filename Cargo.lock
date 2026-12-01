@@ -35,6 +35,8 @@ version = "0.1.0"
 dependencies = [
  "png",
  "serde_json",
+ "western-core",
+ "western-world",
 ]
 
 [[package]]

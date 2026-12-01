@@ -39,28 +39,36 @@ fn is_saturated_green(r: u8, g: u8, b: u8) -> bool {
     g > r * 1.05 && g > b * 1.05 && saturation > 0.25
 }
 
-/// The fraction of a material's pixels that are saturated green.
-pub fn green_fraction(atlas: &Atlas, material: &Material) -> f32 {
-    let tile = atlas
+/// The tiles belonging to a material, across all of its variants.
+fn tiles_of<'a>(atlas: &'a Atlas, material: &Material) -> Vec<&'a crate::atlas::Tile> {
+    atlas
         .tiles
         .iter()
-        .find(|t| t.material.name == material.name)
-        .expect("the material has a tile");
+        .filter(|t| t.material.name == material.name)
+        .collect()
+}
 
+/// The fraction of a material's pixels that are saturated green.
+///
+/// Measured across **every variant**, not just the first. A rule that only
+/// looks at one tile of a material is a rule that can be passed by accident.
+pub fn green_fraction(atlas: &Atlas, material: &Material) -> f32 {
     let mut green = 0usize;
     let mut total = 0usize;
-    for y in tile.y..tile.y + crate::atlas::TILE_SIZE {
-        for x in tile.x..tile.x + crate::atlas::TILE_SIZE {
-            let offset = (y * atlas.width + x) * 4;
-            let (r, g, b) = (
-                atlas.pixels[offset],
-                atlas.pixels[offset + 1],
-                atlas.pixels[offset + 2],
-            );
-            if is_saturated_green(r, g, b) {
-                green += 1;
+    for tile in tiles_of(atlas, material) {
+        for y in tile.y..tile.y + crate::atlas::TILE_SIZE {
+            for x in tile.x..tile.x + crate::atlas::TILE_SIZE {
+                let offset = (y * atlas.width + x) * 4;
+                let (r, g, b) = (
+                    atlas.pixels[offset],
+                    atlas.pixels[offset + 1],
+                    atlas.pixels[offset + 2],
+                );
+                if is_saturated_green(r, g, b) {
+                    green += 1;
+                }
+                total += 1;
             }
-            total += 1;
         }
     }
     green as f32 / total.max(1) as f32
@@ -68,28 +76,24 @@ pub fn green_fraction(atlas: &Atlas, material: &Material) -> f32 {
 
 /// The mean saturation of a material's pixels, in [0, 1].
 pub fn mean_saturation(atlas: &Atlas, material: &Material) -> f32 {
-    let tile = atlas
-        .tiles
-        .iter()
-        .find(|t| t.material.name == material.name)
-        .expect("the material has a tile");
-
     let mut total = 0.0;
     let mut count = 0usize;
-    for y in tile.y..tile.y + crate::atlas::TILE_SIZE {
-        for x in tile.x..tile.x + crate::atlas::TILE_SIZE {
-            let offset = (y * atlas.width + x) * 4;
-            let (r, g, b) = (
-                atlas.pixels[offset] as f32,
-                atlas.pixels[offset + 1] as f32,
-                atlas.pixels[offset + 2] as f32,
-            );
-            let max = r.max(g).max(b);
-            let min = r.min(g).min(b);
-            if max > 0.0 {
-                total += (max - min) / max;
+    for tile in tiles_of(atlas, material) {
+        for y in tile.y..tile.y + crate::atlas::TILE_SIZE {
+            for x in tile.x..tile.x + crate::atlas::TILE_SIZE {
+                let offset = (y * atlas.width + x) * 4;
+                let (r, g, b) = (
+                    atlas.pixels[offset] as f32,
+                    atlas.pixels[offset + 1] as f32,
+                    atlas.pixels[offset + 2] as f32,
+                );
+                let max = r.max(g).max(b);
+                let min = r.min(g).min(b);
+                if max > 0.0 {
+                    total += (max - min) / max;
+                }
+                count += 1;
             }
-            count += 1;
         }
     }
     total / count.max(1) as f32
@@ -104,22 +108,18 @@ pub fn mean_saturation(atlas: &Atlas, material: &Material) -> f32 {
 /// *relative to the material's own brightness*, so that is what is
 /// measured. A flat material scores near zero either way.
 pub fn variation(atlas: &Atlas, material: &Material) -> f32 {
-    let tile = atlas
-        .tiles
-        .iter()
-        .find(|t| t.material.name == material.name)
-        .expect("the material has a tile");
-
     let mut values = Vec::new();
-    for y in tile.y..tile.y + crate::atlas::TILE_SIZE {
-        for x in tile.x..tile.x + crate::atlas::TILE_SIZE {
-            let offset = (y * atlas.width + x) * 4;
-            let (r, g, b) = (
-                atlas.pixels[offset] as f32,
-                atlas.pixels[offset + 1] as f32,
-                atlas.pixels[offset + 2] as f32,
-            );
-            values.push(0.2126 * r + 0.7152 * g + 0.0722 * b);
+    for tile in tiles_of(atlas, material) {
+        for y in tile.y..tile.y + crate::atlas::TILE_SIZE {
+            for x in tile.x..tile.x + crate::atlas::TILE_SIZE {
+                let offset = (y * atlas.width + x) * 4;
+                let (r, g, b) = (
+                    atlas.pixels[offset] as f32,
+                    atlas.pixels[offset + 1] as f32,
+                    atlas.pixels[offset + 2] as f32,
+                );
+                values.push(0.2126 * r + 0.7152 * g + 0.0722 * b);
+            }
         }
     }
 

@@ -24,8 +24,10 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 **Phase:** 0 — proof (scoped, **scaffolded, no system built yet**)
 **Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
 **Canonical spec:** `docs/SPEC.md` (v1.1 — all six open questions answered)
-**Code written:** **the workspace and its first tested systems.** Five crates,
-21 passing tests, `cargo fmt`/`clippy -D warnings` clean, wasm client builds.
+**Code written:** **the workspace, its first tested systems, and a terrain
+generator that renders.** Five crates, 53 passing tests, `cargo fmt`/
+`clippy -D warnings` clean, wasm client builds, and a 44×44-column region of
+mesa country rendered to a PNG.
 
 ### What exists
 
@@ -43,32 +45,41 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
   clients), `western-client` (renderer trait; builds to wasm32).
 - `tools/asset-gen/` — the asset generator. **Textures are generated, not
   painted**: the art-direction rules are measured build failures.
-- `assets/textures/atlas.png` + `atlas.json` — 16 materials, 32×32 tiles,
-  committed output of the generator. Deterministic; CI regenerates and diffs.
+- `assets/textures/atlas.png` + `atlas.json` — 21 materials in 4 variants
+  each, 32×32 tiles in a 512×512 grid, committed output of the generator.
+  Deterministic; CI regenerates and diffs. 252 art-direction checks pass.
+- `assets/preview/terrain.png` — **the terrain, rendered. Open this and look
+  at it.** Flat-topped mesas with erosion benches, a butte, a bone cap
+  rock, tilted strata, green only in drainage. Produced by
+  `cargo run -p asset-gen -- render-terrain`.
 - `assets/preview/atlas.html` — **the review sheet. Open this and look at
   it.** It is the artefact every art decision gets judged against.
 - `docs/ASSET-PIPELINE.md` — the pipeline decision and its reasoning.
 - `concept-art/` — nine art-direction exploration renders (1280x720), a
   contact sheet, a material proof, the verbatim prompts, the measured
   palette report, and the reproducible generation + measurement scripts.
-- `docs/ART-DIRECTION.md` — the art-direction analysis and **the rulebook**
-  (five rules). Recommended direction: *strata canyon town*. The renders are
-  **exploration, not production assets**.
+- `docs/ART-DIRECTION.md` — the art-direction analysis, **the rulebook**
+  (five texture rules) and **three world rules** (W1–W3) that building the
+  terrain taught. Recommended direction: *strata canyon town*. The concept
+  renders are **exploration, not production assets**.
 
 ### What does not exist
 
-Any world, any renderer, any netcode, any asset. The crates exist and are
-tested, but they hold data structures and seams — not a game. There is no
-terrain, no town, no client window, no texture.
+**No town, no client window, no netcode, no character.** The crates are
+tested and there is now a terrain generator with an atlas behind it, but
+that is still not a game: there is nothing to walk into, nothing to see from
+inside, and nothing to do. The renderer is a *preview* rasteriser, not the
+game's GPU renderer.
 
 ### Playtest status
 
-**Still nothing is playable.** There is now a build — but a build of data
-structures and seams, not of a game. No world renders, no client opens, no
-texture exists. The first milestone to produce something a human can run is
-the Phase 0 playtest list in `docs/SPEC.md § 8`. Until one of those boxes is
-ticked by a human who ran the thing, this project has produced no evidence
-that it works.
+**Still nothing is playable.** There is a build, and there is now a
+*picture* of a world — but no world a human can walk into, no client that
+opens, and no town. The terrain preview is evidence about the *art*, not
+evidence that the *game* works. The first milestone to produce something a
+human can run is the Phase 0 playtest list in `docs/SPEC.md § 8`. Until one
+of those boxes is ticked by a human who ran the thing, this project has
+produced no evidence that it works.
 
 One box *can* be ticked honestly already, because it is a fact rather than a
 feeling: **the toolchain works.** Rust 1.95.0, five crates, 21 tests green,
@@ -79,25 +90,26 @@ bearing technical unknown from the spec, and it is closed.
 
 ### The ONE next task
 
-> **Prove the terrain generator — by looking at it.**
+> **Prove the reuse candidates — by measuring them against our own terrain.**
 
-Build a headless terrain proof-of-concept in `western-world`: generate one
-chunk of stratified rock and mesa terrain with a heightmap and a biome map,
-render it to a PNG from a test, and **actually look at the PNG**. Then decide
-— by measurement — whether to adapt `world-factory`'s Voronoi + erosion
-world-gen or write our own.
+The terrain PoC is done and it answered its own question: **we write our
+own**. `world-factory`'s Voronoi + erosion generator produces land that is
+not mesa country, and retrofitting a mesa profile onto it would be building
+around someone else's shape. Our generator is feature-based (mesas with
+benches, a butte, tilted strata, a cap rock) and it is 400 lines.
 
-That is first because the spec marks every reuse claim a *candidate* until
-proven, and terrain is the one every later system stands on: the mesher, the
-lighting BFS, the town generator and the biomes all consume it. It also
-needs nothing from Kyle, and it produces the first artefact a human can
-look at — which is the difference between a project and a repository.
+The next task is therefore the *reuse audit the spec has been deferring*:
+the spec marks every reuse claim a **candidate** until proven, and there are
+candidates left in `world-factory`, `minecraft-clone` and `world-generator`.
+For each: read the code, state what it would save us, state what it would
+cost us in westernness, and **reject it or adopt it with a reason**. This
+is the last unproven dependency before the game itself can start.
 
-Two rules for the PoC, from the spec:
-- **It must look like the west.** Stratified rock, mesa silhouettes, alkali
-  flats. Not "a terrain". If the output reads as generic Minecraft hills,
-  the PoC has failed even if it compiles.
-- **It must be headless.** The generator has to render from a terminal
+Two rules for it:
+- **One source of truth for terrain.** We now own it. Anything adopted must
+  feed our generator, not sit beside it.
+- **Measure, do not admire.** A candidate is adopted for a number — lines
+  saved, features gained — or it is rejected.
   test, because that is how it will be iterated on.
 
 **One thing it will need:** a way to *see* the terrain. The asset pipeline

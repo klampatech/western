@@ -1,0 +1,151 @@
+{
+  "atlas": "atlas.png",
+  "tile_size": 32,
+  "grid": 8,
+  "materials": [
+    {
+      "name": "red_rock",
+      "description": "Layered red sandstone — the butte, the canyon, the cliffs",
+      "tile": 0,
+      "x": 0,
+      "y": 0,
+      "transparent": false,
+      "allows_green": false
+    },
+    {
+      "name": "sandstone",
+      "description": "Pale buff sandstone, the softer band above the red rock",
+      "tile": 1,
+      "x": 32,
+      "y": 0,
+      "transparent": false,
+      "allows_green": false
+    },
+    {
+      "name": "adobe_plaster",
+      "description": "Lime-washed adobe over mud brick — the town walls",
+      "tile": 2,
+      "x": 64,
+      "y": 0,
+      "transparent": false,
+      "allows_green": false
+    },
+    {
+      "name": "weathered_plank",
+      "description": "Grey-brown sawn timber — fences, decking, wagon beds",
+      "tile": 3,
+      "x": 96,
+      "y": 0,
+      "transparent": false,
+      "allows_green": false
+    },
+    {
+      "name": "bleached_board",
+      "description": "Sun-bleached timber — frontier false fronts, sun-faded",
+      "tile": 4,
+      "x": 128,
+      "y": 0,
+      "transparent": false,
+      "allows_green": false
+    },
+    {
+      "name": "charcoal_timber",
+      "description": "Burnt timber — creek bottoms, chimney stacks, posts",
+      "tile": 5,
+      "x": 160,
+      "y": 0,
+      "transparent": false,
+      "allows_green": false
+    },
+    {
+      "name": "ochre_paint",
+      "description": "Faded ochre paint over board — the painted sign",
+      "tile": 6,
+      "x": 192,
+      "y": 0,
+      "transparent": false,
+      "allows_green": false
+    },
+    {
+      "name": "rusted_metal",
+      "description": "Rusted riveted plate — tin roofs, troughs, tools",
+      "tile": 7,
+      "x": 224,
+      "y": 0,
+      "transparent": false,
+      "allows_green": false
+    },
+    {
+      "name": "straw",
+      "description": "Dry straw and thatch — roofing, bedding, feed",
+      "tile": 8,
+      "x": 0,
+      "y": 32,
+      "transparent": false,
+      "allows_green": false
+    },
+    {
+      "name": "alkali_white",
+      "description": "Cracked salt crust — the alkali flats",
+      "tile": 9,
+      "x": 32,
+      "y": 32,
+      "transparent": false,
+      "allows_green": false
+    },
+    {
+      "name": "cracked_stone",
+      "description": "Broken grey stone — foundations, well curbs, canyon floor",
+      "tile": 10,
+      "x": 64,
+      "y": 32,
+      "transparent": false,
+      "allows_green": false
+    },
+    {
+      "name": "red_dirt",
+      "description": "Dry red-brown earth — the trail, the dug ground",
+      "tile": 11,
+      "x": 96,
+      "y": 32,
+      "transparent": false,
+      "allows_green": false
+    },
+    {
+      "name": "sand",
+      "description": "Fine pale sand — creek beds, the wash",
+      "tile": 12,
+      "x": 128,
+      "y": 32,
+      "transparent": false,
+      "allows_green": false
+    },
+    {
+      "name": "water",
+      "description": "Water — the one place green is allowed to live",
+      "tile": 13,
+      "x": 160,
+      "y": 32,
+      "transparent": true,
+      "allows_green": true
+    },
+    {
+      "name": "window_glass",
+      "description": "Window glass, dusty and old",
+      "tile": 14,
+      "x": 192,
+      "y": 32,
+      "transparent": true,
+      "allows_green": false
+    },
+    {
+      "name": "cactus",
+      "description": "Cactus skin — sage, never grass-green",
+      "tile": 15,
+      "x": 224,
+      "y": 32,
+      "transparent": false,
+      "allows_green": true
+    }
+  ]
+}

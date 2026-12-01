@@ -41,6 +41,13 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
   `western-core` (the registry seam), `western-world` (chunks + heightmaps),
   `western-sim` (tick clock + Rapier physics), `western-server` (session +
   clients), `western-client` (renderer trait; builds to wasm32).
+- `tools/asset-gen/` — the asset generator. **Textures are generated, not
+  painted**: the art-direction rules are measured build failures.
+- `assets/textures/atlas.png` + `atlas.json` — 16 materials, 32×32 tiles,
+  committed output of the generator. Deterministic; CI regenerates and diffs.
+- `assets/preview/atlas.html` — **the review sheet. Open this and look at
+  it.** It is the artefact every art decision gets judged against.
+- `docs/ASSET-PIPELINE.md` — the pipeline decision and its reasoning.
 - `concept-art/` — nine art-direction exploration renders (1280x720), a
   contact sheet, a material proof, the verbatim prompts, the measured
   palette report, and the reproducible generation + measurement scripts.
@@ -92,6 +99,20 @@ Two rules for the PoC, from the spec:
   the PoC has failed even if it compiles.
 - **It must be headless.** The generator has to render from a terminal
   test, because that is how it will be iterated on.
+
+**One thing it will need:** a way to *see* the terrain. The asset pipeline
+already proved the pattern — generate headlessly, render to a PNG, open it,
+look at it. A small voxel rasteriser serves both the terrain preview and
+the prop previews the asset pipeline still owes, so build that once.
+
+### Still open on the asset side
+
+- **Props.** Proposed as box models (data, not meshes) but **not built**.
+  A lantern, a barrel, a water trough, a wagon wheel.
+- **The character.** The open question. It needs a three-way prototype
+  render — voxelised minifig, non-voxel rigged figure, stylised low-poly —
+  before it can be decided by anything other than argument. It is also the
+  only thing that might make Blender necessary.
 
 ### Blockers / waiting on
 

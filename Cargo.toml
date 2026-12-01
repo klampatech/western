@@ -6,6 +6,7 @@ members = [
     "crates/western-sim",
     "crates/western-server",
     "crates/western-client",
+    "tools/asset-gen",
 ]
 
 [workspace.package]

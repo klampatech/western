@@ -6,5 +6,7 @@
 //! join and see the same world without a second source of truth.
 
 pub mod chunk;
+pub mod terrain;
 
 pub use chunk::{CHUNK_HEIGHT, CHUNK_SIZE, Chunk, ChunkPos};
+pub use terrain::{Surface, TerrainMaterials, TerrainParams};

@@ -170,3 +170,23 @@ jobs:
             exit 1
           fi
           echo "atlas matches its source"
+
+      # The terrain preview is committed output too, and it is the
+      # artefact every landform decision gets judged against. If the
+      # generator changes and the picture is not regenerated, the
+      # committed picture is a lie about what the game produces — the
+      # asset equivalent of a stale spec.
+      - name: the committed terrain render matches its source
+        if: steps.workspace.outputs.present == 'true'
+        run: |
+          if [ ! -f assets/preview/terrain.png ]; then
+            echo "::notice::No terrain render committed yet — skipping the drift check."
+            exit 0
+          fi
+          cargo run -q -p asset-gen -- render-terrain --preview "$RUNNER_TEMP/terrain-check"
+          if ! cmp -s "$RUNNER_TEMP/terrain-check/terrain.png" assets/preview/terrain.png; then
+            echo "::error::assets/preview/terrain.png does not match what the terrain generator produces."
+            echo "::error::Run 'cargo run -p asset-gen -- render-terrain --preview assets/preview' and commit the result."
+            exit 1
+          fi
+          echo "terrain render matches its source"

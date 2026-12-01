@@ -8,6 +8,7 @@
 
 pub mod block;
 pub mod item;
+pub mod noise;
 
 pub use block::{Block, BlockId, BlockRegistry, RegistryError};
 pub use item::{Item, ItemId, ItemRegistry};

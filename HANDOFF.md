@@ -24,8 +24,10 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 **Phase:** 0 — proof (scoped, **scaffolded, no system built yet**)
 **Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
 **Canonical spec:** `docs/SPEC.md` (v1.1 — all six open questions answered)
-**Code written:** **the workspace and its first tested systems.** Five crates,
-21 passing tests, `cargo fmt`/`clippy -D warnings` clean, wasm client builds.
+**Code written:** **the workspace, its first tested systems, and a terrain
+generator that renders.** Five crates, 53 passing tests, `cargo fmt`/
+`clippy -D warnings` clean, wasm client builds, and a 44×44-column region of
+mesa country rendered to a PNG.
 
 ### What exists
 
@@ -43,32 +45,42 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
   clients), `western-client` (renderer trait; builds to wasm32).
 - `tools/asset-gen/` — the asset generator. **Textures are generated, not
   painted**: the art-direction rules are measured build failures.
-- `assets/textures/atlas.png` + `atlas.json` — 16 materials, 32×32 tiles,
-  committed output of the generator. Deterministic; CI regenerates and diffs.
+- `assets/textures/atlas.png` + `atlas.json` — 21 materials in 4 variants
+  each, 32×32 tiles in a 512×512 grid, committed output of the generator.
+  Deterministic; CI regenerates and diffs. 252 art-direction checks pass.
+- `assets/preview/terrain.png` — **the terrain, rendered. Open this and look
+  at it.** Flat-topped mesas with erosion benches, a butte, a bone cap
+  rock, tilted strata, green only in drainage. Produced by
+  `cargo run -p asset-gen -- render-terrain`.
 - `assets/preview/atlas.html` — **the review sheet. Open this and look at
   it.** It is the artefact every art decision gets judged against.
 - `docs/ASSET-PIPELINE.md` — the pipeline decision and its reasoning.
 - `concept-art/` — nine art-direction exploration renders (1280x720), a
   contact sheet, a material proof, the verbatim prompts, the measured
   palette report, and the reproducible generation + measurement scripts.
-- `docs/ART-DIRECTION.md` — the art-direction analysis and **the rulebook**
-  (five rules). Recommended direction: *strata canyon town*. The renders are
-  **exploration, not production assets**.
+- `docs/ART-DIRECTION.md` — the art-direction analysis, **the rulebook**
+  (five texture rules) and **three world rules** (W1–W3) that building the
+  terrain taught. Recommended direction: *strata canyon town*. The concept
+  renders are **exploration, not production assets**.
 
 ### What does not exist
 
-Any world, any renderer, any netcode, any asset. The crates exist and are
-tested, but they hold data structures and seams — not a game. There is no
-terrain, no town, no client window, no texture.
+**No town, no client window, no netcode, no character.** The crates are
+tested and there is now a terrain generator with an atlas behind it, but
+that is still not a game: there is nothing to walk into, nothing to see from
+inside, and nothing to do. The renderer is a *preview* rasteriser, not the
+game's GPU renderer.
 
 ### Playtest status
 
-**Still nothing is playable.** There is now a build — but a build of data
-structures and seams, not of a game. No world renders, no client opens, no
-texture exists. The first milestone to produce something a human can run is
-the Phase 0 playtest list in `docs/SPEC.md § 8`. Until one of those boxes is
-ticked by a human who ran the thing, this project has produced no evidence
-that it works.
+**Still nothing is playable.** There is a build, there is now a *picture*
+of a world, and Kyle has approved that picture — but there is no world a
+human can walk into, no client that opens, and no town. The terrain
+preview is evidence about the *art*, not evidence that the *game* works.
+The first milestone to produce something a human can run is the browser
+client, which is now the one next task. Until one of the Phase 0 playtest
+boxes in `docs/SPEC.md § 8` is ticked by a human who ran the thing, this
+project has produced no evidence that it works.
 
 One box *can* be ticked honestly already, because it is a fact rather than a
 feeling: **the toolchain works.** Rust 1.95.0, five crates, 21 tests green,
@@ -79,25 +91,40 @@ bearing technical unknown from the spec, and it is closed.
 
 ### The ONE next task
 
-> **Prove the terrain generator — by looking at it.**
+> **Get the world into a browser — the first thing a human can run.**
 
-Build a headless terrain proof-of-concept in `western-world`: generate one
-chunk of stratified rock and mesa terrain with a heightmap and a biome map,
-render it to a PNG from a test, and **actually look at the PNG**. Then decide
-— by measurement — whether to adapt `world-factory`'s Voronoi + erosion
-world-gen or write our own.
+The terrain exists, the textures exist, the art direction is approved, and
+there is still **no window**. Everything after this point — the town, the
+NPC, the horse, block editing, playtest — needs a client to happen in. So
+the next milestone is the client.
 
-That is first because the spec marks every reuse claim a *candidate* until
-proven, and terrain is the one every later system stands on: the mesher, the
-lighting BFS, the town generator and the biomes all consume it. It also
-needs nothing from Kyle, and it produces the first artefact a human can
-look at — which is the difference between a project and a repository.
+Scope for the next PR:
+- A **greedy mesher with ambient occlusion**, on the client, over the chunk
+  the server sends (`western-client`). The mesher is the first thing that
+  turns voxels into geometry, and it is where the "not Minecraft" promise is
+  either kept or lost.
+- A **WebGPU renderer** behind the `Renderer` trait that has been sitting
+  there since the scaffold. The trait exists; this is its first real
+  backend.
+- A **dev server** that serves the wasm, the atlas and an HTML shell, and
+  streams the chunk to the client.
+- A **camera you can move** — WASD and mouse look — so the render can be
+  judged *in motion* rather than in a still. The static preview cannot
+  show whether the world reads well to walk through, and walking is the
+  whole game.
 
-Two rules for the PoC, from the spec:
-- **It must look like the west.** Stratified rock, mesa silhouettes, alkali
-  flats. Not "a terrain". If the output reads as generic Minecraft hills,
-  the PoC has failed even if it compiles.
-- **It must be headless.** The generator has to render from a terminal
+Success is: a browser window showing the mesa country from PR #5, with the
+camera in it. Not a game yet — a world you can look around in, which is the
+first thing a human can run.
+
+Two rules for it:
+- **The client never generates terrain.** It receives chunks. That is the
+  server-authoritative split, and it is the thing that makes a second
+  client work later.
+- **One honest sun.** The preview rasteriser's three face shades and its
+  cast shadows are the reference. The GPU renderer must not quietly add
+  ambient fill to make it prettier — that is exactly the rule the
+  art-direction workbook exists to hold.
   test, because that is how it will be iterated on.
 
 **One thing it will need:** a way to *see* the terrain. The asset pipeline

@@ -61,6 +61,19 @@ output on every machine, which is verified three ways in CI: the atlas is
 regenerated and diffed against the committed file, and the generator has
 its own tests for noise determinism and tiling.
 
+### Variants, because one tile per material is a mistake
+
+Every material carries **four tiles**, and the game picks between them by
+hashing the block's world position. One tile per material means every
+block of a type shows the identical picture, and a cliff face becomes a
+wall of identical bricks — which is exactly the "Minecraft bundle of
+defaults" the rulebook argues against, one layer down from where anyone
+would have noticed it. The manifest lists each material's tiles; the game
+never hardcodes an index.
+
+The atlas is a 512×512 grid of 32×32 tiles — 256 slots for 21 materials,
+room to grow without a format change.
+
 ### Tileability is not optional
 
 A texture that does not tile has a visible seam every time two blocks sit
@@ -111,6 +124,19 @@ Box models are:
 
 So the proposal is: **props as JSON, plus a small box rasteriser for the
 preview.** No Blender, no 3D application, no dependency.
+
+## What the terrain preview added
+
+`asset-gen render-terrain` draws a 44×44-column region of generated
+terrain isometrically in software — one sun, cast shadows, textured from
+the real atlas — and writes `assets/preview/terrain.png`. It exists because
+a generator can satisfy every numeric check and still produce a lump, so
+the terrain has to be *looked at*. It is also how the pipeline gets
+feedback at the level of a scene: the cap rock's colour was measured out
+of the rendered PNG, not out of the palette.
+
+The renderer is a preview, not the game's renderer. The game renders on
+the GPU behind the `Renderer` trait; this one runs in a terminal.
 
 ## Why not Blender MCP
 

@@ -13,6 +13,14 @@ use std::path::Path;
 
 use crate::atlas::Atlas;
 
+/// How many distinct materials the atlas holds.
+fn by_material_len(atlas: &Atlas) -> usize {
+    let mut names: Vec<&str> = atlas.tiles.iter().map(|t| t.material.name).collect();
+    names.sort_unstable();
+    names.dedup();
+    names.len()
+}
+
 /// Write the atlas review sheet.
 ///
 /// `atlas_file` is the path the page should reference for the atlas image,
@@ -46,12 +54,14 @@ pub fn write_html(atlas: &Atlas, atlas_file: &str, path: &Path) -> Result<(), Bo
     background: #1e1d22; border: 1px solid #33303a; border-radius: 9px;
     overflow: hidden;
   }
+  .variants { display: flex; border-bottom: 1px solid #33303a; }
   .swatch {
     width: 100%; aspect-ratio: 1 / 1;
     background-repeat: no-repeat;
     image-rendering: pixelated;
-    border-bottom: 1px solid #33303a;
   }
+  .variants .swatch { border-right: 1px solid rgba(0,0,0,0.35); }
+  .variants .swatch:last-child { border-right: 0; }
   .name { padding: 9px 11px 2px; font-size: 12.5px; font-weight: 560; }
   .desc { padding: 0 11px 11px; font-size: 11.5px; color: #948c7e; }
   .meta { color: #7d7568; font-size: 11px; padding: 0 11px 11px; }
@@ -62,8 +72,9 @@ pub fn write_html(atlas: &Atlas, atlas_file: &str, path: &Path) -> Result<(), Bo
     html.push_str("</style>\n</head>\n<body>\n");
     html.push_str("<h1>western — texture atlas</h1>\n");
     html.push_str(&format!(
-        "<p class=\"sub\">{} materials &middot; {}-tile grid &middot; {}&times;{} px &middot; generated, not painted</p>\n",
-        atlas.tiles.len(),
+        "<p class=\"sub\">{} materials &middot; {} variants each &middot; {}-tile grid &middot; {}&times;{} px &middot; generated, not painted</p>\n",
+        by_material_len(atlas),
+        crate::atlas::VARIANTS,
         crate::atlas::GRID,
         atlas.width,
         atlas.height
@@ -71,37 +82,45 @@ pub fn write_html(atlas: &Atlas, atlas_file: &str, path: &Path) -> Result<(), Bo
     html.push_str("<div class=\"grid\">\n");
 
     let grid = crate::atlas::GRID;
+    let mut by_material: std::collections::BTreeMap<&str, Vec<&crate::atlas::Tile>> =
+        std::collections::BTreeMap::new();
     for tile in &atlas.tiles {
-        let col = tile.index % grid;
-        let row = tile.index / grid;
-        // With background-size at 800%, each tile is one cell wide, and the
-        // background-position percentage runs across (grid - 1) cells.
-        let pos_x = if grid > 1 {
-            col as f32 / (grid - 1) as f32 * 100.0
-        } else {
-            0.0
-        };
-        let pos_y = if grid > 1 {
-            row as f32 / (grid - 1) as f32 * 100.0
-        } else {
-            0.0
-        };
+        by_material
+            .entry(tile.material.name)
+            .or_default()
+            .push(tile);
+    }
 
+    for (name, variants) in &by_material {
+        let tile = variants[0];
         html.push_str("<div class=\"m\">\n");
-        html.push_str(&format!(
-            "<div class=\"swatch\" style=\"background-image:url({atlas_file});background-size:{grid}00% {grid}00%;background-position:{pos_x:.3}% {pos_y:.3}%\"></div>\n"
-        ));
-        html.push_str(&format!(
-            "<div class=\"name\">{}</div>\n",
-            tile.material.name
-        ));
+        html.push_str("<div class=\"variants\">\n");
+        for variant_tile in variants {
+            let vcol = variant_tile.index % grid;
+            let vrow = variant_tile.index / grid;
+            let vpos_x = if grid > 1 {
+                vcol as f32 / (grid - 1) as f32 * 100.0
+            } else {
+                0.0
+            };
+            let vpos_y = if grid > 1 {
+                vrow as f32 / (grid - 1) as f32 * 100.0
+            } else {
+                0.0
+            };
+            html.push_str(&format!(
+                "<div class=\"swatch\" style=\"background-image:url({atlas_file});background-size:{grid}00% {grid}00%;background-position:{vpos_x:.3}% {vpos_y:.3}%\"></div>\n"
+            ));
+        }
+        html.push_str("</div>\n");
+        html.push_str(&format!("<div class=\"name\">{}</div>\n", name));
         html.push_str(&format!(
             "<div class=\"desc\">{}</div>\n",
             tile.material.description
         ));
         html.push_str(&format!(
-            "<div class=\"meta\">tile {} &middot; {} &middot; {}</div>\n",
-            tile.index,
+            "<div class=\"meta\">{} variants &middot; {} &middot; {}</div>\n",
+            variants.len(),
             if tile.material.transparent {
                 "translucent"
             } else {

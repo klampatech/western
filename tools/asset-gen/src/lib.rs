@@ -21,8 +21,9 @@
 pub mod atlas;
 pub mod check;
 pub mod materials;
-pub mod noise;
 pub mod preview;
+pub mod voxel;
 
 pub use atlas::{Atlas, GRID, TILE_SIZE, Tile};
 pub use materials::{MATERIALS, Material};
+pub use voxel::{Canvas, TileRef, TileSet};

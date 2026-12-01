@@ -7,5 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+western-core = { workspace = true }
+western-world = { workspace = true }
 png = "0.18.1"
 serde_json.workspace = true

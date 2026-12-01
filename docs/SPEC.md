@@ -291,6 +291,27 @@ western/
   posts) registers into Layer 1's item/block/entity registries. Layer 1
   never learns what a revolver is.
 
+### The asset pipeline
+
+The game's textures are **generated, not painted**. Decision **D18**; the
+full reasoning is in `docs/ASSET-PIPELINE.md`.
+
+The short version: the art direction is five rules, and a mood board cannot
+enforce anything but a build failure can. So the rulebook became a palette,
+a set of painters, and a set of measured checks — a material that carries
+saturated grass-green fails the build, a flat material fails the build, and
+a candy-coloured material fails the build. `tools/asset-gen` is the source;
+`assets/textures/` is committed output; CI regenerates and diffs so the two
+cannot drift apart.
+
+Props are **boxes described as data**, which expresses the scale-hierarchy
+rule natively — a building with quarter-block window frames and eighth-block
+roof shingles is a list of boxes at more than one scale. Blender is not
+installed and no Blender MCP is used: MCP drives a live Blender session,
+which is not reproducible and does not run unattended, and for props we do
+not need Blender at all. The **character** is the one thing that might
+change that, and it is still an open question.
+
 ### What is already verified true
 
 The scaffold exists and these are **measured facts, not intentions**
@@ -311,6 +332,10 @@ The scaffold exists and these are **measured facts, not intentions**
   registration in a registry, not an edit to the core.
 - **The renderer is behind a trait from day one**, with a second backend
   implemented in a test to prove the trait is genuinely open.
+- **The texture atlas generates deterministically.** 16 materials, 32×32
+  tiles, byte-identical output on every run — verified by SHA256 across
+  three generations and enforced by a CI step that regenerates the atlas
+  and diffs it against the committed file. 48 art-direction checks pass.
 
 ---
 
@@ -648,6 +673,22 @@ picking art direction from reference boards alone (it produces a mood, not a
 decision); deferring art to Phase 3 (by then the asset pipeline is built and
 wrong).
 
+**D18 — 2026-12-01 — The textures are generated, the props are boxes, and
+Blender is not installed.**
+Kyle asked what the asset pipeline needed and said *you tell me*. Consequence:
+`tools/asset-gen` generates the texture atlas from the rulebook, the
+art-direction rules become measured build failures rather than opinions, and
+the committed atlas is regenerated and diffed in CI so it cannot drift from
+its source. Props are **box models — data, not meshes** — which expresses the
+scale-hierarchy rule natively and needs no 3D application to preview.
+**No Blender MCP**: it drives a live Blender session, which is neither
+reproducible nor CI-runnable, and headless `blender --background --python`
+would give the same power if it were ever needed. Blender is deferred
+because the only asset that might need it is the **character**, and that
+decision is not made yet. Rejected: a Blender MCP server; installing Blender
+before anything needs it; painted textures with no way to measure the
+rulebook; a separate 3D application for props.
+
 **D17 — 2026-12-01 — The workspace is scaffolded, and Rapier's wasm build is
 verified.**
 The five crates in § 7 exist, build, and have 21 passing tests. Consequence:
@@ -751,3 +792,24 @@ character treatment by prompt.
 - **Playtest status: still nothing playable.** A build exists; a game does
   not. There is no world, no renderer, no client.
 - Next task: the terrain generator proof-of-concept.
+
+**2026-12-01 — The asset pipeline (D18).**
+- `tools/asset-gen` generates the texture atlas: 16 materials, 32×32 tiles,
+  a 256×256 atlas and a manifest naming which tile is which. Deterministic —
+  byte-identical across three runs, verified by SHA256.
+- **The art direction is now enforced by the build.** 48 checks: no saturated
+  grass-green on untended ground, nothing flat, nothing candy-saturated. A
+  new material inherits all three automatically.
+- **The review sheet is the point.** `assets/preview/atlas.html` is a
+  labelled sheet of every material. It was reviewed twice, and both rounds
+  caught real problems the automated checks passed: ochre paint reading as a
+  flat yellow plank, cracked stone reading as worms, the cactus reading as
+  lawn green. The eye found what the checks could not.
+- Fixed the noise itself along the way: value noise on a square lattice
+  makes axis-aligned blocks, so each octave is now sheared by an integer —
+  which keeps it tileable while decorrelating it from the axes.
+- CI gained a drift check: regenerate the atlas, diff it against the
+  committed file, fail if they differ.
+- **Props are proposed, not built.** Box models as data, plus a preview
+  rasteriser. **The character is still the open question**, and it is the
+  one thing that might make Blender necessary.

@@ -34,6 +34,7 @@ world dissolves into the sky.**
 | #7 | The world streams — more than one chunk, and no seam | `656044f` |
 | #8 | The player has a body, and the camera is its eyes | `3482e05` |
 | #9 | The far country washes toward the sky | `da9e14c` |
+| #10 | The handoff, and D29 (the transport decision) | `ba58687` |
 
 Kyle approved all three by tapping Approve (empty-body reviews, authored
 by the app) and the agent merged them in stack order, each merged tree
@@ -182,13 +183,9 @@ either way. Do not re-open this.
 
 ### How to pick this up
 
-1. `git checkout main && git pull` — `main` is `da9e14c` (PR #9
-   merged). **But this file is current on the branch
-   `docs/handoff-after-the-merges` (PR #10), not on `main`** — PR #10
-   carries this handoff *and* D29, and it is open awaiting Kyle's tap.
-   So: read this file from `docs/handoff-after-the-merges` (it is
-   probably already checked out), and treat `main`'s copy as one
-   commit behind until PR #10 merges.
+1. `git checkout main && git pull` — `main` is `ba58687` (PR #10,
+   which carried this handoff and D29). This file is current on
+   `main`.
 2. `bash tools/build-client.sh`, then
    `cargo run -p western-server -- --serve --addr 0.0.0.0:8099`.
    The dev server re-reads client files per request and caches the
@@ -222,9 +219,6 @@ either way. Do not re-open this.
 - **Kyle: choose the art direction** (one decision, unblocks the asset
   pipeline's shape). Recommendation on the table: *strata canyon town*.
   Not chased.
-- **Kyle: approve PR #10** (the handoff and D29, docs only). It
-  carries the spec's transport decision, so it needs his tap before
-  `main` has it.
 - Nothing else is blocked.
 
 ---

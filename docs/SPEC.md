@@ -334,7 +334,7 @@ or by a test, so it cannot silently rot:
   is Rust compiled to `wasm32-unknown-unknown` (a 902 KB debug module and
   31 KB of glue), served by the Rust server over HTTP; the mesher, the camera, the
   wire format and the world are ordinary Rust and are tested natively
-  (**116 tests pass**).
+  (**120 tests pass**).
 - **The client receives the world; it does not generate it.** One chunk is
   **4,727 bytes** on the wire — run-length encoded from 32,768 blocks — and
   meshes to **2,684 faces / 10,736 vertices**. The client's chunk has a
@@ -349,6 +349,13 @@ or by a test, so it cannot silently rot:
   visible line of wrong light along every chunk border (7,894 pixels of
   difference in one frame), and the regression test that guards it lives in
   the suite.
+- **The far country washes toward the sky.** The haze is a smoothstep
+  over the distance — 25 blocks to 110 — computed in the vertex shader
+  and mixed toward the palette's teal in the fragment shader. Proved by
+  negative control: with the haze switched off, **8,368 pixels of one
+  frame change** (max channel delta 92), and every one of them is in the
+  far country; the near ground is untouched. The ramp's maths has four
+  native tests.
 - **The player has a body, and the body stops.** The player is a Rapier
   capsule in `western-sim` — the crate that compiles to both native and
   wasm, so the client's prediction and the server's simulation are the
@@ -631,15 +638,12 @@ Two, and neither blocks Phase 0:
    this needs a **prototype render of all three side by side**, not a
    decision by argument. It is the last big "looks like Minecraft" leak.
    **This is where Blender/MCP becomes necessary** (**D21**).
-4. **The sky and the fog.** The art direction asks for "real atmospheric
-   perspective — distant terrain desaturating toward the sky colour" and
-   lists the sky/fog model as an open question: gradient shader, cubemap,
-   or voxel skybox. The client currently has a flat teal sky and no fog,
-   which is correct for one chunk and wrong for a vista. **Not a decision
-   yet** — but the first multi-chunk view will force it. **It has now:
-   the streamed world ends in a hard line at the edge of the loaded
-   chunks, and the next milestone has to decide the fog model** (D26 put
-   the world's edge in shot for the first time).
+4. **The sky itself.** The **fog is decided** (D28): the far country
+   washes toward the sky colour, in the shader, over a smooth ramp. What
+   is still open is the sky *behind* the world — the client has a flat
+   teal, and the art direction's renders have a gradient. A gradient
+   sky, a sun, and a horizon band are all candidates, and none of them
+   is blocked by anything else; they are simply not the next thing.
 
 ---
 
@@ -946,6 +950,32 @@ dynamic capsule is simpler and behaves like the game we want);
 collision on the camera (a camera with a body is a player with no
 head).
 
+**D28 — 2026-12-01 — The far country washes toward the sky.**
+The art direction asks for "real atmospheric perspective — distant
+terrain desaturating toward the sky colour", and the streamed world
+made it a question rather than a nicety: a world that ends in a hard
+line at the edge of the loaded chunks reads as a wall, not as a
+distance. Three decisions follow. First, **the haze is the renderer's
+job, not the mesher's** (D25: the mesher owns the light, the renderer
+owns the palette) — it is a distance fade toward the sky colour, and
+the sky colour is a palette fact. Second, **the model is a fade in the
+shader, not a cubemap and not a voxel skybox**: the sky stays the flat
+teal the palette already fixed, and the *terrain* fades toward it. A
+cubemap would be a second sky to keep in step with the first, and a
+voxel skybox would put sky geometry in the same buffer as the world —
+both solve a problem the fade does not have. Third, **the haze is a
+smoothstep between two distances** — 25 blocks, roughly the width of
+the mesa you are standing in front of, and 110 blocks, where the far
+country is entirely sky. The eye reads a gradual change as distance
+and an abrupt one as a wall, so the ramp is smooth and the near
+country stays crisp.
+The honest limits: the two distances are a judgement call, not a
+measurement, and the shader's wiring has **no automated guard** — the
+ramp's maths is tested natively, but a GLSL mistake would only show up
+in a picture, and the headless-playtest box (still unticked) is what
+would catch that. And the haze softens the far edge rather than hiding
+it: hiding it is a question about how much world to stream.
+
 **D20 — 2026-12-01 — The terrain is proved by a headless render, and its
 colours are measured rather than judged.**
 `asset-gen render-terrain` renders a 44×44-column region isometrically in
@@ -1014,6 +1044,22 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-01 — The far country washes toward the sky.**
+- The streamed world ended in a hard line at the edge of the loaded
+  chunks, which reads as a wall rather than a distance. The art
+  direction had already asked for "real atmospheric perspective —
+  distant terrain desaturating toward the sky colour", so this was a
+  decision the picture forced rather than a new idea.
+- **D28**: the haze is the renderer's job (D25), the model is a fade in
+  the shader — not a cubemap, not a voxel skybox — and the ramp is a
+  smoothstep between 25 blocks and 110.
+- **Negative control**: with the haze off, **8,368 pixels of the frame
+  change** (max channel delta 92) and every one of them is in the far
+  country. `?fog=0` is kept as a comparison tool, like `?debug=`.
+- The honest limits are in the spec: the two distances are a judgement
+  call, and the shader's wiring has no automated guard until the
+  headless-playtest box exists.
 
 **2026-12-01 — The player has a body.**
 - The camera no longer flies. The player is a Rapier capsule in

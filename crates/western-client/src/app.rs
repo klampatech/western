@@ -176,6 +176,15 @@ async fn boot() -> Result<(), String> {
     if debug != 0 {
         log(&format!("debug view {debug}"));
     }
+    // ?fog=0 turns the haze off. The negative control: the way to
+    // prove the haze is doing something is to see the picture without
+    // it.
+    let fog = !web_sys::window()
+        .map(|w| w.location())
+        .and_then(|l| l.search().ok())
+        .map(|search| search.contains("fog=0"))
+        .unwrap_or(false);
+    renderer.set_fog(fog);
     renderer
         .upload_atlas(&rgba, width, height)
         .map_err(|e| e.to_string())?;

@@ -8,6 +8,28 @@ use crate::mesher::Mesh;
 #[cfg(target_arch = "wasm32")]
 pub mod webgl2;
 
+/// Where the haze starts, in blocks.
+///
+/// A high desert has clear air: the near country is crisp, and only
+/// the far country washes out. Twenty-five blocks is roughly the width
+/// of the mesa you are standing in front of, which is the distance at
+/// which the art direction's renders still show the rock's colour.
+pub const FOG_START: f32 = 25.0;
+
+/// Where the haze has taken over completely, in blocks.
+pub const FOG_END: f32 = 110.0;
+
+/// How much of the sky colour a fragment at this distance takes on.
+///
+/// The ramp is a smoothstep, because the eye reads a gradual change as
+/// distance and an abrupt one as a wall. The shader computes the same
+/// thing; this copy is here so the ramp can be tested without a
+/// graphics card.
+pub fn fog_factor(distance: f32) -> f32 {
+    let t = ((distance - FOG_START) / (FOG_END - FOG_START)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// One chunk's geometry, ready to draw.
 #[derive(Debug)]
 pub struct ChunkMesh {
@@ -176,5 +198,42 @@ mod tests {
             chunks: &chunks,
         });
         assert_eq!(renderer.0, 1);
+    }
+    #[test]
+    fn the_haze_is_nothing_up_close() {
+        assert_eq!(fog_factor(0.0), 0.0);
+        assert_eq!(fog_factor(FOG_START), 0.0);
+        assert!(fog_factor(FOG_START * 0.5) < 0.001);
+    }
+
+    #[test]
+    fn the_haze_has_taken_over_far_away() {
+        assert_eq!(fog_factor(FOG_END), 1.0);
+        assert_eq!(fog_factor(FOG_END * 2.0), 1.0);
+    }
+
+    #[test]
+    fn the_haze_never_goes_backwards() {
+        let mut previous = -1.0;
+        let mut distance = 0.0;
+        while distance < FOG_END * 1.5 {
+            let factor = fog_factor(distance);
+            assert!(
+                factor >= previous,
+                "the haze went backwards at {distance}: {factor} after {previous}"
+            );
+            previous = factor;
+            distance += 1.0;
+        }
+    }
+
+    #[test]
+    fn the_haze_is_half_way_at_the_middle_of_its_ramp() {
+        let middle = (FOG_START + FOG_END) / 2.0;
+        assert!(
+            (fog_factor(middle) - 0.5).abs() < 0.01,
+            "the ramp is not smooth: {} at the middle",
+            fog_factor(middle)
+        );
     }
 }

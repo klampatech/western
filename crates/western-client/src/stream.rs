@@ -180,6 +180,35 @@ impl Geometry {
         changed
     }
 
+    /// A chunk's blocks changed: re-mesh it **and its neighbours**.
+    ///
+    /// The neighbours matter. A chunk's mesh is built from the world
+    /// around it, so the ambient occlusion and the cast shadow along
+    /// its border belong to the blocks next door. Edit a block on the
+    /// border and the neighbour's light is a lie until it is meshed
+    /// again — the same seam the negative control measures, arriving
+    /// from the other direction.
+    pub fn on_chunk_edited(&mut self, world: &ClientWorld, pos: ChunkPos) -> Vec<ChunkPos> {
+        let mut changed = Vec::new();
+
+        if let Some(mesh) = world.mesh_chunk(pos) {
+            self.set_mesh(world, pos, mesh);
+            changed.push(pos);
+        }
+
+        for neighbour in neighbours(pos) {
+            if !world.has(neighbour) {
+                continue;
+            }
+            if let Some(mesh) = world.mesh_chunk(neighbour) {
+                self.set_mesh(world, neighbour, mesh);
+                changed.push(neighbour);
+            }
+        }
+
+        changed
+    }
+
     /// A chunk has gone: forget its geometry.
     pub fn on_chunk_gone(&mut self, pos: ChunkPos) {
         self.meshes.remove(&pos);

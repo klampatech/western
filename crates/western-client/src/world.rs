@@ -32,6 +32,54 @@ pub struct ClientWorld {
     manifest: AtlasManifest,
 }
 
+/// A block a ray hit, and the face it came in through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hit {
+    /// The block that was hit.
+    pub x: i32,
+    /// The block's y.
+    pub y: i32,
+    /// The block's z.
+    pub z: i32,
+    /// The face of the block the ray came in through.
+    pub face: Face,
+}
+
+/// The face of a block a ray came in through.
+///
+/// The face matters because it says where a new block would **go**: the
+/// empty cell the ray came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Face {
+    /// The +x side.
+    PosX,
+    /// The -x side.
+    NegX,
+    /// The +y side.
+    PosY,
+    /// The -y side.
+    NegY,
+    /// The +z side.
+    PosZ,
+    /// The -z side.
+    NegZ,
+}
+
+impl Face {
+    /// The step from the block this face belongs to, to the cell
+    /// beyond it.
+    pub fn step(self) -> (i32, i32, i32) {
+        match self {
+            Face::PosX => (1, 0, 0),
+            Face::NegX => (-1, 0, 0),
+            Face::PosY => (0, 1, 0),
+            Face::NegY => (0, -1, 0),
+            Face::PosZ => (0, 0, 1),
+            Face::NegZ => (0, 0, -1),
+        }
+    }
+}
+
 impl ClientWorld {
     /// An empty world: no chunks, but the block table and the atlas.
     pub fn new(blocks: BlockTable, manifest: AtlasManifest) -> ClientWorld {
@@ -99,6 +147,125 @@ impl ClientWorld {
     /// The atlas manifest: which tiles a material has.
     pub fn manifest(&self) -> &AtlasManifest {
         &self.manifest
+    }
+
+    /// The block at a world position, **air included**.
+    ///
+    /// `None` means the client has not been told about that chunk, so
+    /// it cannot say what is there. Air is a block: an empty cell is
+    /// where a block would go.
+    pub fn cell_at(&self, x: i32, y: i32, z: i32) -> Option<BlockId> {
+        if y < 0 || y >= CHUNK_HEIGHT as i32 {
+            return None;
+        }
+        let pos = chunk_of(x, z);
+        let chunk = self.chunks.get(&pos)?;
+        chunk.get(
+            (x - pos.x * CHUNK_SIZE as i32) as usize,
+            y as usize,
+            (z - pos.z * CHUNK_SIZE as i32) as usize,
+        )
+    }
+
+    /// Is there a solid block at a world position?
+    ///
+    /// This is the mesher's own question, asked the same way: a cell
+    /// the client has not been told about is not solid, because the
+    /// client does not get to invent what is out there.
+    pub fn is_solid_at(&self, x: i32, y: i32, z: i32) -> bool {
+        self.block_at(x, y, z).is_some()
+    }
+
+    /// The first solid block a ray runs into.
+    ///
+    /// The ray is walked block by block — the **Amanatides and Woo**
+    /// traversal, which steps to the next cell boundary rather than
+    /// sampling along the ray and hoping to hit something thin. It is
+    /// a pure function of the world the client was sent, so it can be
+    /// tested without a browser.
+    ///
+    /// The world is not infinite: a ray that leaves the chunks the
+    /// client has stops there, because the client cannot say what is
+    /// beyond what it was told.
+    pub fn raycast(&self, origin: [f32; 3], direction: [f32; 3], max_distance: f32) -> Option<Hit> {
+        let length = (direction[0] * direction[0]
+            + direction[1] * direction[1]
+            + direction[2] * direction[2])
+            .sqrt();
+        if length <= f32::EPSILON {
+            return None;
+        }
+        let dir = [
+            direction[0] / length,
+            direction[1] / length,
+            direction[2] / length,
+        ];
+
+        let mut x = origin[0].floor() as i32;
+        let mut y = origin[1].floor() as i32;
+        let mut z = origin[2].floor() as i32;
+
+        let step = |d: f32| if d > 0.0 { 1 } else { -1 };
+        let (sx, sy, sz) = (step(dir[0]), step(dir[1]), step(dir[2]));
+
+        // The distance along the ray to the next cell boundary on each
+        // axis. An axis the ray never crosses is infinitely far away.
+        let next = |o: f32, d: f32, cell: i32| -> f32 {
+            if d > 0.0 {
+                (cell as f32 + 1.0 - o) / d
+            } else if d < 0.0 {
+                (o - cell as f32) / -d
+            } else {
+                f32::INFINITY
+            }
+        };
+        let delta = |d: f32| {
+            if d.abs() > f32::EPSILON {
+                1.0 / d.abs()
+            } else {
+                f32::INFINITY
+            }
+        };
+
+        let mut tx = next(origin[0], dir[0], x);
+        let mut ty = next(origin[1], dir[1], y);
+        let mut tz = next(origin[2], dir[2], z);
+        let (dx, dy, dz) = (delta(dir[0]), delta(dir[1]), delta(dir[2]));
+
+        // The face the ray came in through. The first cell is entered
+        // from wherever the ray started, so the face is unknown until
+        // the ray has crossed a boundary.
+        let mut face = Face::PosY;
+        let mut travelled = 0.0f32;
+
+        // The walk cannot be longer than the number of cells a ray can
+        // cross in the distance allowed, plus one.
+        let limit = (max_distance * 3.0) as i32 + 3;
+        for _ in 0..limit {
+            if self.is_solid_at(x, y, z) {
+                return Some(Hit { x, y, z, face });
+            }
+            if travelled > max_distance {
+                return None;
+            }
+            if tx <= ty && tx <= tz {
+                x += sx;
+                travelled = tx;
+                tx += dx;
+                face = if sx > 0 { Face::NegX } else { Face::PosX };
+            } else if ty <= tz {
+                y += sy;
+                travelled = ty;
+                ty += dy;
+                face = if sy > 0 { Face::NegY } else { Face::PosY };
+            } else {
+                z += sz;
+                travelled = tz;
+                tz += dz;
+                face = if sz > 0 { Face::NegZ } else { Face::PosZ };
+            }
+        }
+        None
     }
 
     /// Build the geometry for one chunk **in isolation** — the
@@ -446,5 +613,86 @@ mod tests {
             western_core::atlas::variant_hash(3, 4, 5)
         );
         let _ = Block::solid("unused");
+    }
+
+    /// A chunk with a block at a world position, and the client that
+    /// has it.
+    fn world_with(blocks: &[(i32, i32, i32)]) -> ClientWorld {
+        let mut world = ClientWorld::new(table(), manifest());
+        let mut flat = vec![0u16; 16 * 128 * 16];
+        for (x, y, z) in blocks {
+            flat[(*y as usize) * 16 * 16 + (*z as usize) * 16 + (*x as usize)] = 1;
+        }
+        world
+            .insert(&chunk_from_flat(0, 0, &flat, &[0, 1]))
+            .unwrap();
+        world
+    }
+
+    #[test]
+    fn a_ray_finds_the_block_it_is_pointed_at() {
+        let world = world_with(&[(8, 30, 8)]);
+        let hit = world
+            .raycast([8.5, 30.5, 4.0], [0.0, 0.0, 1.0], 32.0)
+            .expect("the ray hit the block");
+        assert_eq!((hit.x, hit.y, hit.z), (8, 30, 8));
+        // The ray came from -z, so it came in through the -z face.
+        assert_eq!(hit.face, Face::NegZ);
+    }
+
+    #[test]
+    fn a_ray_that_misses_hits_nothing() {
+        let world = world_with(&[(8, 30, 8)]);
+        assert!(
+            world
+                .raycast([8.5, 30.5, 4.0], [0.0, 1.0, 0.0], 32.0)
+                .is_none(),
+            "a ray pointing away from the block hit it"
+        );
+    }
+
+    #[test]
+    fn a_ray_stops_at_the_distance_it_was_given() {
+        let world = world_with(&[(8, 30, 8)]);
+        assert!(
+            world
+                .raycast([8.5, 30.5, 4.0], [0.0, 0.0, 1.0], 2.0)
+                .is_none(),
+            "a ray hit a block that was out of reach"
+        );
+    }
+
+    #[test]
+    fn the_face_says_where_a_block_would_go() {
+        let world = world_with(&[(8, 30, 8)]);
+        let hit = world
+            .raycast([8.5, 30.5, 4.0], [0.0, 0.0, 1.0], 32.0)
+            .expect("the ray hit the block");
+        let (dx, dy, dz) = hit.face.step();
+        // The empty cell the ray came from.
+        assert_eq!((hit.x + dx, hit.y + dy, hit.z + dz), (8, 30, 7));
+        assert!(!world.is_solid_at(8, 30, 7));
+    }
+
+    #[test]
+    fn a_ray_that_starts_inside_a_block_hits_it_at_once() {
+        let world = world_with(&[(8, 30, 8)]);
+        let hit = world
+            .raycast([8.5, 30.5, 8.5], [0.0, 0.0, 1.0], 32.0)
+            .expect("the ray hit the block it was inside");
+        assert_eq!((hit.x, hit.y, hit.z), (8, 30, 8));
+    }
+
+    #[test]
+    fn a_ray_that_leaves_the_world_the_client_has_stops() {
+        // The client was only told about one chunk, so a ray that goes
+        // past its edge cannot claim to know what is out there.
+        let world = world_with(&[(8, 30, 8)]);
+        assert!(
+            world
+                .raycast([8.5, 40.5, 4.0], [0.0, 0.0, 1.0], 500.0)
+                .is_none(),
+            "the ray found a block in a chunk the client was never sent"
+        );
     }
 }

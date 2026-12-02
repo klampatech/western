@@ -500,7 +500,9 @@ A second *player*, session management, chat and social are later. The
       player walks, sprints, jumps, lands, and stops at the foot of a
       step. **D30** — and the server owns it: the client predicts and
       reconciles, so the architecture check below can be ticked.)
-- [ ] Break and place blocks
+- [x] Break and place blocks (**D32** — the server owns the edits: the
+      client asks, the server decides, the changed chunk comes back, and
+      a second client sees it)
 - [ ] Reload the page — the world is **still there** (server-side persistence)
 - [ ] A **western town** generates and *reads as a western town*: a street
       axis, buildings fronting it, a hitching post, a water tower
@@ -518,7 +520,10 @@ They prove the Minecraft-style split is real, not that multiplayer works:*
       same world and the same edits (**D30** — the server owns the player
       and the client reconciles against it. Measured: two browser sessions,
       each with its own player, and the second draws the first's body at
-      the server's authoritative position; proved by a negative control
+      the server's authoritative position; proved by a negative control.
+      **D32** gives the *edits* half its teeth: the client asks the server
+      to change a block and the **server** is the one that changes it, so
+      the second tab's world changes too
       that changes **571 pixels of one frame** and nothing else. The
       *edits* half of the check is still ahead of the code: block editing
       has no network path yet, so there are no edits to share.)
@@ -1023,6 +1028,66 @@ in a picture, and the headless-playtest box (still unticked) is what
 would catch that. And the haze softens the far edge rather than hiding
 it: hiding it is a question about how much world to stream.
 
+**D32 — 2026-12-02 — The server owns the edits: the client asks, the server decides, and the other client sees it.**
+The player was server-owned but the **world** was not: the client could
+not change a block at all, and when it could, the question of who owns
+the change would have been exactly the question **D30** had already
+answered for the player. It is the same answer. The client says what it
+wants — "break that", "put one here" — and the **server** applies the
+edit to the chunk it owns; the changed chunk comes back in the reply, so
+what the client draws is what the server decided, not what it hoped for.
+A client that edited its own copy would be a client with a world nobody
+else can see.
+
+**How a client learns about somebody else's edit** is a **revision**:
+the world counts its edits, and a client asks what has changed since the
+revision it has seen. The usual answer is an empty list, so the client
+can ask on a timer without cost, and the server never has to keep a list
+of who is watching what. The revision is not carried in the chunk: the
+chunk is re-fetched when the revisions say it changed, and a chunk that
+arrives is by definition the newest one — so the extra field would be a
+second thing to keep in step for no gain.
+
+Two things the server had to decide, and both are decisions a client
+could have made for it if the client were the owner:
+
+1. **What an edit means.** A break is solid to air; a place is air to
+   solid. Replacing a solid block with another solid block is **not** an
+   edit — it is a way to erase a wall without breaking it — so the server
+   refuses it. The rule is the server's, and it is a rule about the
+   *world*, not about this client.
+2. **The ground under a player.** A player's collider is built from the
+   blocks when they joined. Dig the ground out from under them and that
+   collider is a lie — the server would be simulating a world that no
+   longer exists — so an edit rebuilds the ground of the chunk it
+   touched, for every player standing on it.
+
+The client picks the block it is looking at with a **voxel ray** — the
+Amanatides and Woo traversal, stepping from cell boundary to cell
+boundary instead of sampling along the ray and hoping to hit something
+thin. It is a pure function of the world the client was sent, so it is
+tested without a browser: a ray finds the block it is pointed at, misses
+when it is pointed away, stops at the distance it was given, says which
+face it came in through (which is where a new block would go), and stops
+at the edge of the world the client was told about.
+
+**Measured, in two browser sessions.** One client breaks a block and the
+other sees it: the second client's picture changes by **1,435 pixels** in
+a tight region at the crosshair, against a **control of 0 pixels** for
+two captures with nothing happening in between. The second client then
+sees a block placed as well — **6,042 pixels**, which is the new block
+*and* the shadow it casts on the cliff behind it. The server's own copy
+of the chunk is the one everybody reads: a break is `0` in it, a placed
+block is the block the client asked for, and a client that never joined
+is refused with **HTTP 400**.
+
+Rejected: the client editing its own copy (it would be a world of one);
+pushing the edits to the clients (the server would have to keep a list
+of who is watching what, and the revision answers the same question for
+free); putting the revision inside the chunk payload (a second thing to
+keep in step, for no gain); letting a solid block be silently replaced
+(a way to erase a wall without breaking it).
+
 **D30 — 2026-12-02 — The server owns the player, the client predicts and reconciles, and the proof is a server that lies.**
 **D29** settled the shape of the answer; this is the answer, built and
 measured. The server runs a `PlayerSession` per client: it owns the
@@ -1172,6 +1237,25 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-02 — The server owns the edits (D32).**
+- **The client asks and the server decides.** A click says "break that"
+  or "put one here"; the **server** applies the edit to the chunk it
+  owns and sends the changed chunk back, so the client draws what the
+  server decided.
+- **A client learns about somebody else's edit by asking.** The world
+  counts its edits; a client asks what changed since the revision it
+  has seen, and the usual answer is nothing.
+- **The server decides what an edit means.** A break is solid to air, a
+  place is air to solid, and replacing a solid block with another solid
+  block is refused — it is a way to erase a wall without breaking it.
+- **The ground under a player is rebuilt** when the blocks under it
+  change, or the server would be simulating a world that no longer
+  exists.
+- **Measured, in two browser sessions:** one client breaks a block and
+  the other sees it — **1,435 pixels** in a tight region at the
+  crosshair, against a **control of 0 pixels**. The place is visible
+  too: **6,042 pixels**, the new block and the shadow it casts.
 
 **2026-12-02 — The server owns the player, and the client reconciles (D30).**
 - **The server owns the player now.** It runs a `PlayerSession` per

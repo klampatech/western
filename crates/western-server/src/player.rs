@@ -23,8 +23,12 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
+use western_core::BlockId;
 use western_core::player::RemotePlayer;
-use western_core::player::{JoinReply, JoinRequest, PlayerInput, PlayerRoster, PlayerState};
+use western_core::player::{
+    BlockEdit, ChangedChunk, JoinReply, JoinRequest, PlayerInput, PlayerRoster, PlayerState,
+    WorldRevisions,
+};
 use western_sim::{Physics, Player, Terrain, TerrainHandle, TickRate, Vec3};
 use western_world::chunk::{CHUNK_SIZE, ChunkPos};
 
@@ -125,6 +129,22 @@ impl PlayerSession {
         }
         self.taken = input.seq;
         self.queue.push_back(input);
+    }
+
+    /// Rebuild the ground of one chunk, because its blocks changed.
+    ///
+    /// The ground under a player is a collider built from the blocks
+    /// when they joined. If somebody digs a hole under them, that
+    /// collider is a lie — and the server would be simulating a world
+    /// that no longer exists. So an edit rebuilds the ground of the
+    /// chunk it touched, for every player standing on it.
+    fn rebuild_ground(&mut self, world: &mut World, pos: ChunkPos) {
+        let Some(old) = self.terrain.remove(&pos) else {
+            return;
+        };
+        self.physics.remove_terrain(&old);
+        let handle = insert_ground(world, &mut self.physics, pos);
+        self.terrain.insert(pos, handle);
     }
 
     /// Run one tick, if there is an input to run it on.
@@ -311,6 +331,67 @@ impl ServerWorld {
             .unwrap_or_else(|e| e.into_inner())
             .sessions
             .len()
+    }
+
+    /// A client has asked for a block to change.
+    ///
+    /// The **server** changes it. The client says what it wants and the
+    /// server is the only copy of the world, so the edit is applied
+    /// here, to the chunk the server owns; the ground under any player
+    /// standing on that chunk is rebuilt, because their collider was
+    /// built from the old blocks; and the changed chunk comes back, so
+    /// the client draws what the server decided rather than what it
+    /// hoped for.
+    ///
+    /// `None` means the client is not in the session, or the edit was
+    /// outside the world.
+    pub fn edit(&self, id: u32, edit: &BlockEdit) -> Option<Vec<u8>> {
+        let mut players = self.players.lock().unwrap_or_else(|e| e.into_inner());
+        let mut world = self.world.lock().unwrap_or_else(|e| e.into_inner());
+
+        if !players.sessions.contains_key(&id) {
+            return None;
+        }
+        let block = BlockId::from_raw(edit.block);
+
+        // The server decides what an edit **means**. Replacing a block
+        // with another block is not an edit — it is a way to erase a
+        // wall without breaking it — so only a break (solid to air) or
+        // a place (air to solid) is allowed.
+        let existing = world.block_at(edit.x, edit.y, edit.z)?;
+        if existing.is_air() == block.is_air() {
+            return None;
+        }
+
+        let (pos, _) = world.set_block(edit.x, edit.y, edit.z, block)?;
+
+        for session in players.sessions.values_mut() {
+            session.rebuild_ground(&mut world, pos);
+        }
+
+        Some(world.wire(pos))
+    }
+
+    /// The world's revision, and the chunks that changed since the
+    /// revision the client saw.
+    ///
+    /// This is how a client learns about somebody else's edit without
+    /// the server pushing anything: it asks what is new, and the usual
+    /// answer is nothing.
+    pub fn revisions(&self, since: u64) -> WorldRevisions {
+        let world = self.world.lock().unwrap_or_else(|e| e.into_inner());
+        WorldRevisions {
+            revision: world.revision(),
+            changed: world
+                .changed_since(since)
+                .into_iter()
+                .map(|(pos, revision)| ChangedChunk {
+                    x: pos.x,
+                    z: pos.z,
+                    revision,
+                })
+                .collect(),
+        }
     }
 
     /// The encoded chunk at a position, as it travels to a client.
@@ -528,5 +609,154 @@ mod tests {
             server.state(1).unwrap().grounded,
             "the player should be standing on the ground"
         );
+    }
+
+    #[test]
+    fn an_edit_changes_the_block_the_server_owns() {
+        let server = server_world();
+        let reply = server.join(&request(8.0, 8.0)).expect("the player joined");
+        let surface = server
+            .world
+            .lock()
+            .unwrap()
+            .surface_height(8, 8)
+            .expect("there is ground at 8, 8") as i32;
+
+        // Break the block the player is standing on.
+        let edit = BlockEdit {
+            x: 8,
+            y: surface - 1,
+            z: 8,
+            block: 0,
+        };
+        let chunk = server
+            .edit(reply.id, &edit)
+            .expect("the server made the edit");
+
+        // The chunk that comes back is the server's copy, and the block
+        // is gone from it.
+        let wire = western_core::protocol::ChunkWire::decode(&chunk).expect("the chunk decoded");
+        let flat = western_core::protocol::chunk_to_flat(&wire).expect("the chunk unpacked");
+        let index = |x: usize, z: usize| x + z * 16 + (surface as usize - 1) * 16 * 16;
+        assert_eq!(
+            flat[index(8, 8)],
+            0,
+            "the server still has the block the client broke"
+        );
+    }
+
+    #[test]
+    fn an_edit_is_a_revision_and_the_client_asks_for_it() {
+        let server = server_world();
+        let reply = server.join(&request(8.0, 8.0)).expect("the player joined");
+
+        // Nothing has changed yet.
+        let before = server.revisions(0);
+        assert_eq!(before.revision, 0);
+        assert!(before.changed.is_empty());
+
+        let edit = BlockEdit {
+            x: 8,
+            y: 30,
+            z: 8,
+            block: 3,
+        };
+        server
+            .edit(reply.id, &edit)
+            .expect("the server made the edit");
+
+        // The edit is reported once, and only to a client that has not
+        // seen it.
+        let after = server.revisions(0);
+        assert_eq!(after.revision, 1);
+        assert_eq!(after.changed.len(), 1);
+        assert_eq!(after.changed[0].revision, 1);
+
+        let seen = server.revisions(after.revision);
+        assert!(
+            seen.changed.is_empty(),
+            "a client that has already seen the edit was told about it again"
+        );
+    }
+
+    #[test]
+    fn a_client_that_is_not_in_the_session_cannot_edit() {
+        let server = server_world();
+        server.join(&request(8.0, 8.0)).expect("the player joined");
+
+        let edit = BlockEdit {
+            x: 8,
+            y: 30,
+            z: 8,
+            block: 3,
+        };
+        assert!(
+            server.edit(9999, &edit).is_none(),
+            "a client that never joined changed the world"
+        );
+        assert_eq!(server.revisions(0).revision, 0);
+    }
+
+    #[test]
+    fn an_edit_outside_the_world_is_refused() {
+        let server = server_world();
+        let reply = server.join(&request(8.0, 8.0)).expect("the player joined");
+
+        let edit = BlockEdit {
+            x: 8,
+            y: 9999,
+            z: 8,
+            block: 3,
+        };
+        assert!(server.edit(reply.id, &edit).is_none());
+        assert_eq!(server.revisions(0).revision, 0);
+    }
+
+    #[test]
+    fn an_edit_that_overwrites_a_block_is_refused() {
+        let server = server_world();
+        let reply = server.join(&request(8.0, 8.0)).expect("the player joined");
+
+        // Find a solid block in the chunk.
+        let surface = server
+            .world
+            .lock()
+            .unwrap()
+            .surface_height(8, 8)
+            .expect("there is ground at 8, 8") as i32;
+
+        // Replacing a solid block with another solid block is not an
+        // edit: it is a way to erase a wall without breaking it.
+        let overwrite = BlockEdit {
+            x: 8,
+            y: surface - 1,
+            z: 8,
+            block: 3,
+        };
+        assert!(
+            server.edit(reply.id, &overwrite).is_none(),
+            "the server let a solid block be silently replaced"
+        );
+        assert_eq!(server.revisions(0).revision, 0);
+
+        // Breaking it is fine.
+        let break_it = BlockEdit {
+            x: 8,
+            y: surface - 1,
+            z: 8,
+            block: 0,
+        };
+        assert!(server.edit(reply.id, &break_it).is_some());
+        assert_eq!(server.revisions(0).revision, 1);
+
+        // And placing into the hole it left is fine too.
+        let fill_it = BlockEdit {
+            x: 8,
+            y: surface - 1,
+            z: 8,
+            block: 3,
+        };
+        assert!(server.edit(reply.id, &fill_it).is_some());
+        assert_eq!(server.revisions(0).revision, 2);
     }
 }

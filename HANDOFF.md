@@ -21,10 +21,11 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 
 ## ⚠️ CURRENT STATE — 2026-12-02 (after PR #12 — server authority)
 
-**Phase:** 0 — proof. **The server owns the player now, and the client
-reconciles against it.** The spec's "the client holds no authoritative
-state" architecture check is **ticked, honestly**, and a second browser
-sees the first one's player.
+**Phase:** 0 — proof. **The server owns the player and the edits now,
+and the client reconciles against it.** The spec's "the client holds no
+authoritative state" architecture check is **ticked, honestly**, and a
+second browser sees the first player's body **and the first player's
+edits**.
 **Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
 **Canonical spec:** `docs/SPEC.md` (**D30** added; §7 and §8 updated)
 
@@ -102,21 +103,23 @@ sees the first one's player.
 
 ### The ONE next task
 
-> **Break and place blocks — with the server owning the edits.**
+> **Reload the page — and the world is still there.**
 
-The last unticked box in the Phase 0 playtest list that the authority
-model now unblocks. The player is server-owned; the *world* is not.
-Today a client cannot change a block at all, and when it can, the
-honest shape is the same shape as the player: the client says what it
-wants to break or place, **the server decides and the server is the
-only copy**, the client shows the server's answer, and a second client
-sees the same edit. That is the *"and the same edits"* half of the
-architecture check, and it is the last piece of "the client holds no
-authoritative state".
+The next unticked box in the Phase 0 playtest list, and the one the
+town depends on. Right now the server *generates* the terrain on demand
+and keeps it in memory, so an edit survives as long as the server runs
+and the chunk stays cached — but not a restart, and not a chunk the
+server has not made yet. **Persistence** is the last thing between this
+build and a world that is *the same world* for everybody.
 
-Scope: a server route that takes an edit, the server applying it to the
-chunk it owns, the client re-meshing the chunk that changed, and the
-proof that a second client sees it.
+Scope: the server keeps the edited chunks somewhere durable (a file per
+world, or one file of edits), the generator asks "has this chunk been
+edited?" before it generates, and the page reload shows the same hole
+where you left it. The proof: break a block, reload, and the hole is
+still there — in the server's copy, and in a second client's copy.
+
+Do not start the town, the detail boxes, the sky, the horse, the NPC, or
+WebTransport. One task.
 
 **Do not** start persistence, the town, the horse, the NPC, or
 WebTransport. One task.

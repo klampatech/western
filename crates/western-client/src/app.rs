@@ -33,8 +33,10 @@ use web_sys::{HtmlCanvasElement, KeyboardEvent, MouseEvent};
 use std::collections::BTreeSet;
 
 use western_core::atlas::AtlasManifest;
-use western_core::player::RemotePlayer;
-use western_core::player::{JoinReply, JoinRequest, PlayerInput, PlayerRoster, PlayerState};
+use western_core::player::{
+    BlockEdit, JoinReply, JoinRequest, PlayerInput, PlayerRoster, PlayerState, RemotePlayer,
+    WorldRevisions,
+};
 use western_core::protocol::BlockTable;
 use western_world::chunk::ChunkPos;
 
@@ -171,6 +173,17 @@ async fn boot() -> Result<(), String> {
         .map_err(|e| format!("the manifest did not parse: {e}"))?;
     let blocks: BlockTable = serde_json::from_slice(&fetch("/world.json").await?)
         .map_err(|e| format!("the block table did not parse: {e}"))?;
+
+    // The block the right button places. The block table is the
+    // server's list, so the client can only ask for something the
+    // server knows about.
+    let place_block = blocks
+        .blocks
+        .iter()
+        .find(|entry| entry.name == "adobe_plaster")
+        .or_else(|| blocks.blocks.iter().find(|entry| entry.name == "red_rock"))
+        .map(|entry| entry.id)
+        .unwrap_or(1);
 
     let plan = ChunkPlan::new(STREAM_RADIUS);
     let world = Rc::new(RefCell::new(ClientWorld::new(blocks, manifest.clone())));
@@ -386,7 +399,17 @@ async fn boot() -> Result<(), String> {
         .unwrap_or(0);
 
     let input = Rc::new(RefCell::new(Input::default()));
-    wire_input(&canvas, &input);
+
+    wire_input(
+        &canvas,
+        &input,
+        &camera,
+        &world,
+        &geometry,
+        &drawn,
+        reply.id,
+        place_block,
+    );
 
     let renderer = Rc::new(RefCell::new(renderer));
     resize(&canvas, &renderer);
@@ -395,6 +418,9 @@ async fn boot() -> Result<(), String> {
     let authority: Rc<RefCell<Option<PlayerState>>> = Rc::new(RefCell::new(None));
     let others: Rc<RefCell<Others>> = Rc::new(RefCell::new(Others::default()));
     let net: Rc<RefCell<Net>> = Rc::new(RefCell::new(Net::default()));
+    // The world's revision this client has seen. The client asks for
+    // what is newer than this.
+    let seen: Rc<RefCell<u64>> = Rc::new(RefCell::new(0));
 
     loop_frames(
         window.clone(),
@@ -414,6 +440,7 @@ async fn boot() -> Result<(), String> {
         net,
         tile,
         query_is("others", "0"),
+        seen,
     );
 
     Ok(())
@@ -554,6 +581,63 @@ fn spawn_fetch(
     });
 }
 
+/// Ask the server to change a block, and take the chunk it sends back.
+///
+/// The client does not change the block itself: it says what it wants
+/// and the server — the only copy of the world — decides. The answer is
+/// the chunk the server changed, so what the client draws is what the
+/// server did.
+async fn send_edit(id: u32, edit: &BlockEdit) -> Result<western_core::protocol::ChunkWire, String> {
+    let path = format!(
+        "/block/edit?id={id}&x={}&y={}&z={}&block={}",
+        edit.x, edit.y, edit.z, edit.block
+    );
+    let bytes = post(&path, &[]).await?;
+    western_core::protocol::ChunkWire::decode(&bytes)
+        .map_err(|e| format!("the chunk the server changed did not decode: {e}"))
+}
+
+/// Ask what has changed in the world since a revision.
+///
+/// The usual answer is nothing, so this is cheap enough to ask on a
+/// timer — and it is how a client learns about somebody else's edit
+/// without the server having to push anything.
+async fn fetch_revisions(since: u64) -> Result<WorldRevisions, String> {
+    let bytes = fetch(&format!("/world/revisions?since={since}")).await?;
+    serde_json::from_slice(&bytes).map_err(|e| format!("the revisions did not parse: {e}"))
+}
+
+/// Take a chunk the server sent and draw it.
+///
+/// An **edited** chunk is not the same as a chunk that arrived: its
+/// neighbours' light changed with it, so they are meshed again too.
+fn apply_chunk(
+    world: &Rc<RefCell<ClientWorld>>,
+    geometry: &Rc<RefCell<Geometry>>,
+    drawn: &Rc<RefCell<Vec<ChunkMesh>>>,
+    wire: &western_core::protocol::ChunkWire,
+    edited: bool,
+) -> bool {
+    let pos = match world.borrow_mut().insert(wire) {
+        Ok(pos) => pos,
+        Err(why) => {
+            log(&format!("the chunk the server sent was not usable: {why}"));
+            return false;
+        }
+    };
+    {
+        let w = world.borrow();
+        let mut g = geometry.borrow_mut();
+        if edited {
+            g.on_chunk_edited(&w, pos);
+        } else {
+            g.on_chunk(&w, pos);
+        }
+    }
+    *drawn.borrow_mut() = geometry.borrow().chunks();
+    true
+}
+
 /// Fetch a URL and return its bytes.
 async fn fetch(path: &str) -> Result<Vec<u8>, String> {
     let window = web_sys::window().ok_or("there is no window")?;
@@ -634,7 +718,22 @@ fn resize(canvas: &HtmlCanvasElement, renderer: &Rc<RefCell<WebGl2Renderer>>) {
 /// canvas is not focusable, so a key pressed while the page is open
 /// goes to the document and would never reach a canvas listener. That
 /// is the difference between the controls working and appearing to work.
-fn wire_input(canvas: &HtmlCanvasElement, input: &Rc<RefCell<Input>>) {
+/// How far the player can reach, in blocks.
+///
+/// Far enough to build with, short enough that the player cannot edit
+/// a mountain from across the valley.
+const REACH: f32 = 6.0;
+
+fn wire_input(
+    canvas: &HtmlCanvasElement,
+    input: &Rc<RefCell<Input>>,
+    camera: &Rc<RefCell<Camera>>,
+    world: &Rc<RefCell<ClientWorld>>,
+    geometry: &Rc<RefCell<Geometry>>,
+    drawn: &Rc<RefCell<Vec<ChunkMesh>>>,
+    id: u32,
+    place_block: u16,
+) {
     let window = web_sys::window().expect("there is a window");
     let set_key = |input: &Rc<RefCell<Input>>, code: &str, down: bool| {
         let mut state = input.borrow_mut();
@@ -692,15 +791,102 @@ fn wire_input(canvas: &HtmlCanvasElement, input: &Rc<RefCell<Input>>) {
     window.set_onmousemove(Some(on_mouse.as_ref().unchecked_ref()));
     on_mouse.forget();
 
-    // Clicking the canvas takes the mouse, so the camera can look around.
-    let on_click = {
+    // Clicking the canvas takes the mouse, so the camera can look
+    // around. Once the mouse is ours, a click is an **edit**: the left
+    // button breaks the block the player is looking at, the right
+    // button puts one against the face it was looking at.
+    //
+    // The client does not change the world. It says what it wants and
+    // the server — the only copy of the world — decides, so the block
+    // that appears is the block the server made.
+    let on_mouse_down = {
         let canvas = canvas.clone();
-        Closure::<dyn FnMut(MouseEvent)>::new(move |_event: MouseEvent| {
-            let _ = canvas.request_pointer_lock();
+        let camera = camera.clone();
+        let world = world.clone();
+        let geometry = geometry.clone();
+        let drawn = drawn.clone();
+        Closure::<dyn FnMut(MouseEvent)>::new(move |event: MouseEvent| {
+            let locked = web_sys::window()
+                .and_then(|w| w.document())
+                .and_then(|d| d.pointer_lock_element())
+                .is_some();
+            if !locked {
+                let _ = canvas.request_pointer_lock();
+                return;
+            }
+
+            let (origin, direction) = {
+                let cam = camera.borrow();
+                let forward = cam.forward();
+                (
+                    [cam.position.x, cam.position.y, cam.position.z],
+                    [forward.x, forward.y, forward.z],
+                )
+            };
+            let hit = world.borrow().raycast(origin, direction, REACH);
+            let Some(hit) = hit else {
+                log("there is nothing in reach");
+                return;
+            };
+
+            // The right button puts a block against the face the ray
+            // came in through: the empty cell it came from.
+            let edit = if event.button() == 2 {
+                let (dx, dy, dz) = hit.face.step();
+                BlockEdit {
+                    x: hit.x + dx,
+                    y: hit.y + dy,
+                    z: hit.z + dz,
+                    block: place_block,
+                }
+            } else {
+                BlockEdit {
+                    x: hit.x,
+                    y: hit.y,
+                    z: hit.z,
+                    block: 0,
+                }
+            };
+
+            let world = world.clone();
+            let geometry = geometry.clone();
+            let drawn = drawn.clone();
+            wasm_bindgen_futures::spawn_local(async move {
+                match send_edit(id, &edit).await {
+                    Ok(wire) => {
+                        let applied = apply_chunk(&world, &geometry, &drawn, &wire, true);
+                        log(&format!(
+                            "the server {} the block at {}, {}, {}",
+                            if edit.block == 0 {
+                                "broke"
+                            } else if applied {
+                                "placed"
+                            } else {
+                                "sent back"
+                            },
+                            edit.x,
+                            edit.y,
+                            edit.z
+                        ));
+                    }
+                    Err(why) => log(&format!("the server would not make that edit: {why}")),
+                }
+            });
         })
     };
-    canvas.set_onclick(Some(on_click.as_ref().unchecked_ref()));
-    on_click.forget();
+    canvas.set_onmousedown(Some(on_mouse_down.as_ref().unchecked_ref()));
+    on_mouse_down.forget();
+
+    // The right button is a place, not a menu.
+    let on_context = {
+        let canvas = canvas.clone();
+        Closure::<dyn FnMut(MouseEvent)>::new(move |event: MouseEvent| {
+            event.prevent_default();
+            let _ = &canvas;
+        })
+    };
+    canvas.set_oncontextmenu(Some(on_context.as_ref().unchecked_ref()));
+    on_context.forget();
 }
 
 /// The frame loop.
@@ -723,12 +909,15 @@ fn loop_frames(
     net: Rc<RefCell<Net>>,
     tile: u32,
     hide_others: bool,
+    seen: Rc<RefCell<u64>>,
 ) {
     let closure_cell: Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>> = Rc::new(RefCell::new(None));
     let inner = closure_cell.clone();
     let frame_window = window.clone();
 
     let mut last_time = 0.0f64;
+    // The frames since the last time the client asked what changed.
+    let mut frames = 0u32;
 
     let closure = Closure::<dyn FnMut(f64)>::new(move |time: f64| {
         let delta = if last_time == 0.0 {
@@ -870,6 +1059,43 @@ fn loop_frames(
                 None => "the server has not answered yet".to_string(),
             };
             panel("authority", &text);
+        }
+
+        // Watch the world for somebody else's edit.
+        //
+        // The client asks what has changed rather than being told, and
+        // the usual answer is nothing — so this is cheap enough to ask
+        // four times a second, and it means the server never has to
+        // keep a list of who is watching what.
+        frames += 1;
+        if frames % 15 == 0 {
+            let since = *seen.borrow();
+            let world = world.clone();
+            let geometry = geometry.clone();
+            let drawn = drawn.clone();
+            let seen = seen.clone();
+            wasm_bindgen_futures::spawn_local(async move {
+                let Ok(revisions) = fetch_revisions(since).await else {
+                    return;
+                };
+                *seen.borrow_mut() = revisions.revision;
+                for changed in revisions.changed {
+                    let pos = ChunkPos::new(changed.x, changed.z);
+                    if !world.borrow().has(pos) {
+                        continue;
+                    }
+                    match fetch_chunk(pos).await {
+                        Ok(wire) => {
+                            apply_chunk(&world, &geometry, &drawn, &wire, true);
+                            log(&format!(
+                                "the world changed at {}, {} — revision {}",
+                                changed.x, changed.z, changed.revision
+                            ));
+                        }
+                        Err(why) => log(&format!("the changed chunk did not arrive: {why}")),
+                    }
+                }
+            });
         }
 
         // The world follows the camera. When the camera crosses into

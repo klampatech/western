@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 
 use western_core::BlockId;
 use western_core::atlas::AtlasManifest;
-use western_core::player::{JoinRequest, decode_inputs};
+use western_core::player::{BlockEdit, JoinRequest, decode_inputs};
 use western_core::protocol::{BlockEntry, BlockTable};
 use western_sim::TickRate;
 
@@ -115,9 +115,9 @@ pub fn serve(options: Options) -> Result<(), Box<dyn Error + Send + Sync>> {
 
     let server = tiny_http::Server::http(&options.addr)?;
     for mut request in server.incoming_requests() {
-        let (data, content_type) = handle(&mut request, &server_world, &assets, &options);
+        let (data, content_type, status) = handle(&mut request, &server_world, &assets, &options);
 
-        let mut response = tiny_http::Response::from_data(data);
+        let mut response = tiny_http::Response::from_data(data).with_status_code(status);
         if let Ok(header) =
             tiny_http::Header::from_bytes(&b"Content-Type"[..], content_type.as_bytes())
         {
@@ -149,13 +149,13 @@ fn handle(
     server: &ServerWorld,
     assets: &Assets,
     options: &Options,
-) -> (Vec<u8>, &'static str) {
+) -> (Vec<u8>, &'static str, u16) {
     let url = request.url().to_string();
     let mut parts = url.splitn(2, '?');
     let path = parts.next().unwrap_or("/").to_string();
     let query = parts.next().unwrap_or("");
 
-    let body = if path.starts_with("/player/") {
+    let body = if path.starts_with("/player/") || path.starts_with("/block/") {
         let mut body = Vec::new();
         let _ = request.as_reader().read_to_end(&mut body);
         body
@@ -175,24 +175,28 @@ fn handle(
         "/" | "/index.html" => (
             read_fresh(&options.index_path, &assets.index),
             "text/html; charset=utf-8",
+            200,
         ),
         "/western_client.js" => (
             read_fresh(&options.glue_path, &assets.glue),
             "text/javascript; charset=utf-8",
+            200,
         ),
         "/western_client_bg.wasm" => (
             read_fresh(&options.wasm_path, &assets.wasm),
             "application/wasm",
+            200,
         ),
-        "/atlas.json" => (assets.manifest_json.clone(), "application/json"),
-        "/atlas.rgba" => (assets.atlas_rgba.clone(), "application/octet-stream"),
-        "/world.json" => (assets.world_json.clone(), "application/json"),
+        "/atlas.json" => (assets.manifest_json.clone(), "application/json", 200),
+        "/atlas.rgba" => (assets.atlas_rgba.clone(), "application/octet-stream", 200),
+        "/world.json" => (assets.world_json.clone(), "application/json", 200),
         // The world is generated on demand: the client asks for
         // the chunks around where it is, so the server has to be
         // able to produce any chunk in the grid.
         "/chunk.bin" => (
             server.chunk_bytes(chunk_position(query, options.chunk)),
             "application/octet-stream",
+            200,
         ),
 
         // The player's own routes. The client asks to join, says what
@@ -204,6 +208,7 @@ fn handle(
                     return (
                         format!("{{\"error\":\"{why}\"}}").into_bytes(),
                         "application/json",
+                        400,
                     );
                 }
             };
@@ -211,40 +216,99 @@ fn handle(
                 Some(reply) => (
                     serde_json::to_vec(&reply).unwrap_or_default(),
                     "application/json",
+                    200,
                 ),
                 None => (
                     b"{\"error\":\"there is no ground there\"}".to_vec(),
                     "application/json",
+                    400,
                 ),
             }
         }
         "/player/input" => {
             let Some(id) = query_id(query) else {
-                return (b"no client id".to_vec(), "text/plain; charset=utf-8");
+                return (b"no client id".to_vec(), "text/plain; charset=utf-8", 400);
             };
             let inputs = match decode_inputs(&body) {
                 Ok(inputs) => inputs,
                 Err(why) => {
-                    return (format!("{why}").into_bytes(), "text/plain; charset=utf-8");
+                    return (
+                        format!("{why}").into_bytes(),
+                        "text/plain; charset=utf-8",
+                        400,
+                    );
                 }
             };
             for input in inputs {
                 server.input(id, input);
             }
             match server.state(id) {
-                Some(state) => (state.encode(), "application/octet-stream"),
-                None => (b"no such player".to_vec(), "text/plain; charset=utf-8"),
+                Some(state) => (state.encode(), "application/octet-stream", 200),
+                None => (b"no such player".to_vec(), "text/plain; charset=utf-8", 400),
             }
+        }
+        // A block edit. The client says what it wants; the server
+        // decides. The answer is the chunk the server changed, so the
+        // client draws what the server did rather than what it hoped
+        // for.
+        "/block/edit" => {
+            let Some(id) = query_id(query) else {
+                return (b"no client id".to_vec(), "text/plain; charset=utf-8", 400);
+            };
+            let Some(edit) = query_edit(query) else {
+                return (
+                    b"the edit needs x, y, z and a block".to_vec(),
+                    "text/plain; charset=utf-8",
+                    400,
+                );
+            };
+            match server.edit(id, &edit) {
+                Some(chunk) => (chunk, "application/octet-stream", 200),
+                None => (
+                    b"the server would not make that edit\n".to_vec(),
+                    "text/plain; charset=utf-8",
+                    400,
+                ),
+            }
+        }
+        // What has changed in the world. The usual answer is nothing,
+        // so a client can ask on a timer without cost.
+        "/world/revisions" => {
+            let since = query_number(query, "since").unwrap_or(0.0) as u64;
+            (
+                serde_json::to_vec(&server.revisions(since)).unwrap_or_default(),
+                "application/json",
+                200,
+            )
         }
         "/player/roster" => {
             let Some(id) = query_id(query) else {
-                return (b"no client id".to_vec(), "text/plain; charset=utf-8");
+                return (b"no client id".to_vec(), "text/plain; charset=utf-8", 400);
             };
-            (server.roster(id).encode(), "application/octet-stream")
+            (server.roster(id).encode(), "application/octet-stream", 200)
         }
 
-        _ => (b"not found\n".to_vec(), "text/plain"),
+        _ => (b"not found\n".to_vec(), "text/plain", 404),
     }
+}
+
+/// Read a number out of a query string.
+fn query_number(query: &str, key: &str) -> Option<f32> {
+    query
+        .split('&')
+        .filter_map(|pair| pair.strip_prefix(key))
+        .filter_map(|rest| rest.strip_prefix('='))
+        .find_map(|value| value.trim().parse::<f32>().ok())
+}
+
+/// The block edit a client asked for, if it asked for one properly.
+fn query_edit(query: &str) -> Option<BlockEdit> {
+    Some(BlockEdit {
+        x: query_number(query, "x")? as i32,
+        y: query_number(query, "y")? as i32,
+        z: query_number(query, "z")? as i32,
+        block: query_number(query, "block")? as u16,
+    })
 }
 
 /// Read a file fresh, falling back to the copy read at startup.

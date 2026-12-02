@@ -263,6 +263,51 @@ pub struct JoinReply {
     pub position: [f32; 3],
 }
 
+/// What a client wants to happen to a block.
+///
+/// This is a **request**, not a fact. The server owns the world, so the
+/// client saying "break that" does not break it: the server applies the
+/// edit to the chunk it owns and sends the chunk back, and the client
+/// draws what the server decided. A client that edits its own copy
+/// would be a client with a world nobody else can see.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+pub struct BlockEdit {
+    /// The block's x.
+    pub x: i32,
+    /// The block's y.
+    pub y: i32,
+    /// The block's z.
+    pub z: i32,
+    /// The block to put there. Zero is air, which is how a block is
+    /// broken.
+    pub block: u16,
+}
+
+/// The world's revision, and the chunks that changed since the client
+/// last looked.
+///
+/// The revision is the whole trick: a client remembers the revision it
+/// has seen and asks for what is newer. The usual answer is an empty
+/// list, so the client is not fetching the world again on a timer.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct WorldRevisions {
+    /// The world's revision now.
+    pub revision: u64,
+    /// The chunks that changed, and the revision they changed at.
+    pub changed: Vec<ChangedChunk>,
+}
+
+/// One chunk that changed.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+pub struct ChangedChunk {
+    /// The chunk's x.
+    pub x: i32,
+    /// The chunk's z.
+    pub z: i32,
+    /// The revision it changed at.
+    pub revision: u64,
+}
+
 /// The two flag bits an input carries.
 fn flag(jump: bool, sprint: bool) -> u8 {
     let mut out = 0u8;

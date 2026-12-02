@@ -19,7 +19,199 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 
 ---
 
-## ⚠️ CURRENT STATE — 2026-12-01 (after PRs #7, #8, #9 — all merged)
+## ⚠️ CURRENT STATE — 2026-12-02 (after PRs #12, #13, #14, #15 — all merged)
+
+**Phase:** 0 — proof. **The server owns the player and the edits now,
+and the client reconciles against it.** The spec's "the client holds no
+authoritative state" architecture check is **ticked, honestly**, and a
+second browser sees the first player's body **and the first player's
+edits** — with the same collision, because the ground lives in one
+place that both use. The ground is a **stack of solid runs** per column,
+not one solid column: air is air, so an arch is an arch.
+**Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
+**Dev server:** `http://100.95.111.112:8099/` — the server serves the
+**release** client by default (`--client-profile debug` for the slow
+one). A debug wasm meshes a chunk seven times slower, and the mesher
+runs on the browser's main thread, so the dev server used to freeze for
+half a second after every edit.
+**Canonical spec:** `docs/SPEC.md` (**D30–D34** added; §7 and §8 updated)
+
+### What landed (PR #12 — **merged** into `main` as `e428af7`)
+
+- **The server owns the player.** `crates/western-server/src/player.rs`
+  is new: a `PlayerSession` per client, owning a `western-sim` player,
+  its ground, and its input queue. The server advances each player on
+  its own **60 Hz clock, one input per tick**, and publishes an
+  authoritative state: feet, velocity, grounded, and **the number of
+  the last input it consumed**.
+- **The client predicts and reconciles.**
+  `crates/western-client/src/reconcile.rs` is new: the client keeps the
+  record of what it sent and **where its own prediction put the player
+  after each input**. When the server answers, the client compares the
+  server's answer with **its own answer for that same input**, rewinds
+  to the server's answer, replays the inputs the server has not seen,
+  and eases the camera over the difference (a correction over two
+  blocks snaps instead — that is not lag, it is a different world).
+- **The transport is HTTP, over the dev server that already exists.**
+  `POST /player/join`, `POST /player/input?id=`, `GET /player/roster?id=`.
+  The input wire format is `WPI1` + a run of 17-byte inputs; the state
+  is `WPS1`. **D29's decision stands: WebTransport is the shipped
+  build's transport, not this milestone's.**
+- **A second client sees the first one's player**, drawn as a box
+  (`crates/western-client/src/figure.rs`) at the server's authoritative
+  position.
+
+### What was verified, and how
+
+- **Native:** `cargo fmt --all`, `cargo test --workspace` (**176 pass,
+  0 fail**), `cargo clippy --workspace --all-targets -- -D warnings`
+  clean.
+- **The served bytes are the built bytes.** The wasm served by the dev
+  server and the wasm on disk hashed identically
+  (`9a25fab2020800a846f656369f3c2930c739bf3ad77a676dbb3274ffce61e291`).
+- **The browser, by driving the real page.** The client produces
+  **60.4 inputs/second** and the server consumes **59.8/second**; the
+  client's own answer for an input and the server's answer **for the
+  same input** agree to **0.000 blocks** through thirty seconds of
+  walking, and the page shows both numbers.
+- **Negative control — the server lies.** `?desync=3` shifts the
+  *published* position three blocks and not the simulation. With the
+  correction on, the client **follows the lie** (4.500 where the truth
+  is 1.500). With `?desync=3&reconcile=0`, the same server publishing
+  the same lie leaves the client **3.000 blocks apart** and the panel
+  says `ignored`. One switch between the two runs, and that switch is
+  the reconciliation.
+- **Negative control — the other player is really drawn.** Two browser
+  sessions; with the other players switched off (`?others=0`), **571
+  pixels of one frame change** (max channel delta 388) and every one is
+  in the other player's box, 28×21 pixels at the middle of the picture.
+- **Three defects were found by looking, not by reading**, and all three
+  are permanent tests now: the client's record of its own answers was
+  not updated when a correction replayed the inputs (the reported error
+  stuck at a constant 1.087 and never came down); a request that failed
+  on the way out **dropped its inputs** (156 inputs in flight against a
+  server consuming 60/second — the two simulations came permanently
+  apart); and the server took the same input twice.
+
+### Unverified / not done
+
+- **Block editing does not exist yet**, so the *"and the same edits"*
+  half of the architecture check is still ahead of the code.
+- **The client's prediction leads the server by ~0.3 s** (20–40 inputs
+  in flight) over plain HTTP on a software-rendered browser. That is the
+  transport's latency, and it shrinks when the transport changes; it is
+  *not* a divergence — the two agree at the same input.
+- **The start-up transient**: the server generates the ground under a
+  joining player, which holds up its tick for about a second, so the
+  client starts ~1 s ahead and the first correction is a real one
+  (~0.14 blocks measured). It settles.
+- **WebTransport** — not started. **Persistence across a reload** — not
+  started. **Town, horse, NPC, headless CI playtest** — not started.
+
+### Playtest status
+
+**A human can open two browser tabs and watch one player move in the
+other.** The player is a body, the world is bigger than one chunk, and
+the *server* owns the body — the client predicts and is corrected. That
+is three of the Phase 0 boxes and both architecture checks, with the
+"same edits" half of one still to do.
+
+The picture was judged by looking at it and measured: the other player's
+body is 571 pixels of one frame, and the ground behind it is untouched.
+
+### The ONE next task
+
+> **Reload the page — and the world is still there.**
+
+The next unticked box in the Phase 0 playtest list, and the one the
+town depends on. Right now the server *generates* the terrain on demand
+and keeps it in memory, so an edit survives as long as the server runs
+and the chunk stays cached — but not a restart, and not a chunk the
+server has not made yet. **Persistence** is the last thing between this
+build and a world that is *the same world* for everybody.
+
+Scope: the server keeps the edited chunks somewhere durable (a file per
+world, or one file of edits), the generator asks "has this chunk been
+edited?" before it generates, and the page reload shows the same hole
+where you left it. The proof: break a block, reload, and the hole is
+still there — in the server's copy, and in a second client's copy.
+
+Do not start the town, the detail boxes, the sky, the horse, the NPC, or
+WebTransport. One task.
+
+**Do not** start persistence, the town, the horse, the NPC, or
+WebTransport. One task.
+
+**What D31 settled for the road after this one** (so the next session does
+not re-decide it): the art direction is **09, *strata canyon town***, the
+**irrigated valley** is in the first slice, and the town is built by
+**hand-authoring one town first** — the blueprints are **boxes at more than
+one scale**, so a chunk grows a **second channel of detail boxes**, wear is
+stamped by the generator, and the **frontier street** is the first town
+type. The detail-box channel and the block-edit channel are the same wire
+format change, so do them together.
+
+### How to pick this up
+
+1. `git checkout main && git pull` — `main` carries the server
+   authority (#12), the diagnostic switches (#13), the art direction
+   (#14), and the server-owned edits with the collision and arch fixes
+   (#15). **This file is current on `main`.**
+2. `bash tools/build-client.sh`, then
+   `cargo run -p western-server -- --serve --addr 0.0.0.0:8099`.
+   The dev server re-reads client files per request and caches the
+   world, so a client rebuild needs no restart.
+3. **Hash the served wasm against the file on disk** before trusting
+   any capture. A stale served build looks exactly like a current one,
+   and it has silently invalidated two before/after comparisons in this
+   project already.
+4. **A hidden tab's `requestAnimationFrame` does not run.** A second
+   browser tab that is not the visible one gets no frames, so its
+   client produces no inputs and its player does not move. Use a
+   *separate browser session* per client, and `Target.activateTarget`
+   on the tab you want visible.
+5. The diagnostic switches, all in the URL: `?desync=3` (the server
+   publishes a lie), `?reconcile=0` (the client ignores the server),
+   `?others=0` (the client does not draw the other players),
+   `?cam=x,y,z&look=x,y,z` (the camera anywhere), `?debug=1|2|3`.
+
+### Settled since the last handoff
+
+- **The art direction — CHOSEN (D31).** Kyle picked **09, *strata canyon
+  town*** on 2026-12-02, with the five-rule rulebook as the contract. The
+  Phase 0 art-direction box is ticked. The renders are saved and tracked in
+  git: `concept-art/concepts/*.png` are the nine at 1280×720,
+  `concept-art/_shortlist.png` is a Discord-sized three-up (1156×1280),
+  `concept-art/_contact-sheet-chat.png` is all nine, and
+  `docs/ART-DIRECTION.md` is the write-up. *Show Kyle the sheets rather
+  than describing them:* on 2026-12-02 he asked where the images were,
+  because they had been generated, committed, and then left sitting on his
+  disk without ever being posted.
+
+### Still open
+
+- **The sky** — the haze is done (**D28**); the sky *behind* the world is
+  still a flat teal. A gradient, a sun, a horizon band: none blocked,
+  none next.
+- **The character** — the open question, and where Blender/MCP becomes
+  necessary (**D21**). The renders proved a negative prompt cannot fix
+  a square-headed minifig; this needs a three-way prototype.
+- **Props** — proposed as box models, not built.
+- **WebGPU** — the second backend behind the `Renderer` trait (**D23**).
+  Not a game milestone; a technical parity one.
+
+### Blockers / waiting on
+
+- **PRs #12, #13, #14 and #15 are merged** — the server authority
+  (**D30**), the diagnostic switches, the art direction (**D31**), and
+  the server-owned edits with the collision and arch fixes (**D32–D34**).
+- **Nothing is blocked.** Kyle approved all four; the art direction was
+  the last thing waiting on him, and it is settled.
+
+--->
+---
+
+## ⚠️ SUPERSEDED — 2026-12-01 (after PRs #7, #8, #9 — all merged)
 
 **Phase:** 0 — proof. **A human can now walk in the world: the country
 streams to the horizon, the player has a body, and the far edge of the
@@ -35,6 +227,10 @@ world dissolves into the sky.**
 | #8 | The player has a body, and the camera is its eyes | `3482e05` |
 | #9 | The far country washes toward the sky | `da9e14c` |
 | #10 | The handoff, and D29 (the transport decision) | `ba58687` |
+| #12 | The server owns the player, and the client reconciles against it | `e428af7` |
+| #13 | The diagnostic switches are a family, and they are tested | `fb0487c` |
+| #14 | The art direction is chosen, and the town has a shape (D31) | `be5466e` |
+| #15 | The server owns the edits, and the ground follows them (D32–D34) | `f874b2d` |
 
 Kyle approved all three by tapping Approve (empty-body reviews, authored
 by the app) and the agent merged them in stack order, each merged tree

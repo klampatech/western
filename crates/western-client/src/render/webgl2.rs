@@ -116,14 +116,14 @@ void main() {
 }
 "#;
 
-/// One chunk's geometry, on the GPU.
+/// One piece of geometry, on the GPU.
 ///
-/// The world arrives a chunk at a time, so each chunk gets its own
-/// buffer: a chunk that arrives is uploaded once and never touched
-/// again, instead of the whole world's geometry being rebuilt every
-/// time anything changes.
-struct ChunkGpu {
-    pos: ChunkPos,
+/// The world arrives a chunk at a time and the other players arrive as
+/// bodies, so each piece gets its own vertex array, vertex buffer and
+/// index buffer. A chunk that arrives is uploaded once and then left
+/// alone until it is re-meshed, so the cost of a chunk arriving is the
+/// cost of that one chunk.
+struct Gpu {
     /// The revision of the geometry this buffer holds.
     revision: u64,
     vao: WebGlVertexArrayObject,
@@ -149,7 +149,9 @@ pub struct WebGl2Renderer {
     width: u32,
     height: u32,
     /// The chunks on the GPU, in the order they arrived.
-    chunks: Vec<ChunkGpu>,
+    chunks: Vec<(ChunkPos, Gpu)>,
+    /// The other players on the GPU.
+    players: Vec<(u32, Gpu)>,
     /// Which view to draw. 0 is the game; the rest are diagnostics.
     debug: i32,
     /// Whether the haze is applied. This is the negative control: a
@@ -254,6 +256,7 @@ impl WebGl2Renderer {
             width: 1,
             height: 1,
             chunks: Vec::new(),
+            players: Vec::new(),
             debug: 0,
         })
     }
@@ -300,13 +303,13 @@ impl WebGl2Renderer {
         self.fog = on;
     }
 
-    /// Turn a chunk's mesh into vertices and upload them.
+    /// Turn a mesh into vertices and upload them.
     ///
-    /// Each chunk gets its own vertex array, vertex buffer and index
+    /// Each piece gets its own vertex array, vertex buffer and index
     /// buffer. A chunk's geometry is uploaded once and then left alone
     /// until it is re-meshed, so the cost of a chunk arriving is the
     /// cost of that one chunk.
-    fn upload_chunk(&self, pos: ChunkPos, revision: u64, mesh: &Mesh) -> Option<ChunkGpu> {
+    fn upload_mesh(&self, revision: u64, mesh: &Mesh) -> Option<Gpu> {
         let ctx = &self.ctx;
         let vao = ctx.create_vertex_array()?;
         let vertex_buffer = ctx.create_buffer()?;
@@ -404,8 +407,7 @@ impl WebGl2Renderer {
         );
         ctx.bind_vertex_array(None);
 
-        Some(ChunkGpu {
-            pos,
+        Some(Gpu {
             revision,
             vao,
             vertex_buffer,
@@ -414,9 +416,8 @@ impl WebGl2Renderer {
         })
     }
 
-    /// Forget a chunk's geometry, and give the GPU its memory back.
-    fn delete_chunk(&self, index: usize) {
-        let gpu = &self.chunks[index];
+    /// Forget a piece of geometry, and give the GPU its memory back.
+    fn delete_gpu(&self, gpu: &Gpu) {
         let ctx = &self.ctx;
         ctx.delete_vertex_array(Some(&gpu.vao));
         ctx.delete_buffer(Some(&gpu.vertex_buffer));
@@ -430,11 +431,11 @@ impl crate::render::Renderer for WebGl2Renderer {
         let wanted: Vec<ChunkPos> = frame.chunks.iter().map(|chunk| chunk.pos).collect();
         let mut index = 0;
         while index < self.chunks.len() {
-            if wanted.contains(&self.chunks[index].pos) {
+            if wanted.contains(&self.chunks[index].0) {
                 index += 1;
                 continue;
             }
-            self.delete_chunk(index);
+            self.delete_gpu(&self.chunks[index].1);
             self.chunks.remove(index);
         }
 
@@ -442,19 +443,50 @@ impl crate::render::Renderer for WebGl2Renderer {
         // was rebuilt is uploaded again. The revision is what tells
         // the two apart: the number of quads does not.
         for chunk in frame.chunks {
-            let existing = self.chunks.iter().position(|gpu| gpu.pos == chunk.pos);
+            let existing = self.chunks.iter().position(|(pos, _)| *pos == chunk.pos);
             match existing {
-                Some(index) if self.chunks[index].revision == chunk.revision => {}
+                Some(index) if self.chunks[index].1.revision == chunk.revision => {}
                 Some(index) => {
-                    self.delete_chunk(index);
+                    self.delete_gpu(&self.chunks[index].1);
                     self.chunks.remove(index);
-                    if let Some(gpu) = self.upload_chunk(chunk.pos, chunk.revision, &chunk.mesh) {
-                        self.chunks.push(gpu);
+                    if let Some(gpu) = self.upload_mesh(chunk.revision, &chunk.mesh) {
+                        self.chunks.push((chunk.pos, gpu));
                     }
                 }
                 None => {
-                    if let Some(gpu) = self.upload_chunk(chunk.pos, chunk.revision, &chunk.mesh) {
-                        self.chunks.push(gpu);
+                    if let Some(gpu) = self.upload_mesh(chunk.revision, &chunk.mesh) {
+                        self.chunks.push((chunk.pos, gpu));
+                    }
+                }
+            }
+        }
+
+        // The other players, the same way. A player that has gone is
+        // given back to the GPU.
+        let wanted_players: Vec<u32> = frame.players.iter().map(|player| player.id).collect();
+        let mut index = 0;
+        while index < self.players.len() {
+            if wanted_players.contains(&self.players[index].0) {
+                index += 1;
+                continue;
+            }
+            self.delete_gpu(&self.players[index].1);
+            self.players.remove(index);
+        }
+        for player in frame.players {
+            let existing = self.players.iter().position(|(id, _)| *id == player.id);
+            match existing {
+                Some(index) if self.players[index].1.revision == player.revision => {}
+                Some(index) => {
+                    self.delete_gpu(&self.players[index].1);
+                    self.players.remove(index);
+                    if let Some(gpu) = self.upload_mesh(player.revision, &player.mesh) {
+                        self.players.push((player.id, gpu));
+                    }
+                }
+                None => {
+                    if let Some(gpu) = self.upload_mesh(player.revision, &player.mesh) {
+                        self.players.push((player.id, gpu));
                     }
                 }
             }
@@ -507,11 +539,20 @@ impl crate::render::Renderer for WebGl2Renderer {
         ctx.uniform1i(Some(&self.uniform_debug), self.debug);
         ctx.uniform3f(Some(&self.uniform_violet), VIOLET[0], VIOLET[1], VIOLET[2]);
 
-        // One draw call per chunk. The depth test decides what is in
+        // One draw call per piece. The depth test decides what is in
         // front, so the order does not matter — but it is the order the
-        // chunks arrived in, so the same world always draws the same
+        // pieces arrived in, so the same world always draws the same
         // way.
-        for gpu in &self.chunks {
+        for (_, gpu) in &self.chunks {
+            ctx.bind_vertex_array(Some(&gpu.vao));
+            ctx.draw_elements_with_i32(
+                web_sys::WebGl2RenderingContext::TRIANGLES,
+                gpu.indices,
+                web_sys::WebGl2RenderingContext::UNSIGNED_SHORT,
+                0,
+            );
+        }
+        for (_, gpu) in &self.players {
             ctx.bind_vertex_array(Some(&gpu.vao));
             ctx.draw_elements_with_i32(
                 web_sys::WebGl2RenderingContext::TRIANGLES,

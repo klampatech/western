@@ -9,6 +9,6 @@ pub mod physics;
 pub mod player;
 pub mod tick;
 
-pub use physics::{Physics, Terrain, TerrainHandle, Vec3};
+pub use physics::{Grounds, Physics, Terrain, TerrainHandle, Vec3};
 pub use player::Player;
 pub use tick::{SimTick, TickRate};

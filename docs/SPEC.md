@@ -334,7 +334,7 @@ or by a test, so it cannot silently rot:
   is Rust compiled to `wasm32-unknown-unknown` (a 902 KB debug module and
   31 KB of glue), served by the Rust server over HTTP; the mesher, the camera, the
   wire format and the world are ordinary Rust and are tested natively
-  (**121 tests pass**).
+  (**176 tests pass**).
 - **The client receives the world; it does not generate it.** One chunk is
   **4,727 bytes** on the wire — run-length encoded from 32,768 blocks — and
   meshes to **2,684 faces / 10,736 vertices**. The client's chunk has a
@@ -369,6 +369,35 @@ or by a test, so it cannot silently rot:
   test reports *the player walked through the wall to x=18.3*, and the
   ground's colliders removed, the landing and the jump fail. Both are
   permanent tests now.
+- **The server owns the player, and the client reconciles against it.**
+  Measured in the browser: the client produces **60.4 inputs/second** and
+  the server consumes **59.8/second** — the same rate, so the two
+  simulations stay together instead of drifting. The client's own answer
+  for an input and the server's answer for **the same input** agree to
+  **0.000 blocks** through thirty seconds of walking, and the page says
+  so in numbers rather than in prose. The proof that the correction is
+  load-bearing is a **negative control**: with `?desync=3` the server
+  publishes a position three blocks from the truth and the client
+  **follows the lie** (4.500 where the truth is 1.500); with
+  `?desync=3&reconcile=0` the same server publishes the same lie and the
+  client **ignores** it — **3.000 blocks apart**, and the panel says
+  `ignored`. The two runs differ by one switch, and that switch is the
+  reconciliation.
+- **A second client sees the first one's player, where the server says
+  it is.** Two browser sessions, each with its own player; the second
+  one draws the first one's body. Proved by negative control: with the
+  other players switched off, **571 pixels of one frame change** (max
+  channel delta 388) and every one of them is in the other player's
+  box, 28×21 pixels at the middle of the picture; the ground behind it
+  is untouched.
+- **Three defects were found by looking, not by reading.** The client's
+  record of its own answers was not updated when a correction replayed
+  the inputs, so the reported error never came back down; a request
+  that failed on the way out **dropped its inputs**, which left the two
+  simulations permanently apart; and the server took the same input
+  twice, so a retried request moved the player twice. All three are
+  permanent tests now, and the first one is why the error reads 0.000
+  and not a constant 1.087.
 - **The ground is continuous across chunk borders.** The generator treats
   the world as one landscape, not a grid of islands: the ground at the
   eastern edge of a chunk meets the ground at the western edge of the next
@@ -469,33 +498,53 @@ A second *player*, session management, chat and social are later. The
 - [x] Walk, sprint, jump, collide, and look around with mouse look
       (**D27** — the player is a body and the camera is its eyes: the
       player walks, sprints, jumps, lands, and stops at the foot of a
-      step. *The server does not own the player yet: this is a
-      prediction with nothing to reconcile against, which is why the
-      architecture check below stays unticked.*)
-- [ ] Break and place blocks
+      step. **D30** — and the server owns it: the client predicts and
+      reconciles, so the architecture check below can be ticked.)
+- [x] Break and place blocks (**D32** — the server owns the edits: the
+      client asks, the server decides, the changed chunk comes back, and
+      a second client sees it)
 - [ ] Reload the page — the world is **still there** (server-side persistence)
 - [ ] A **western town** generates and *reads as a western town*: a street
       axis, buildings fronting it, a hitching post, a water tower
 - [ ] **Ride a horse**
 - [ ] One NPC walks a daily schedule
-- [ ] Concept art exists for the art direction and **one direction is
+- [x] Concept art exists for the art direction and **one direction is
       chosen** (§ 6 — this is a Phase 0 deliverable, not a Phase 3 one)
+      (**D31** — 09, *strata canyon town*, with the five-rule rulebook as
+      the contract; the irrigated valley is in the first slice, and the
+      town plan is decided: hand-authored templates before any generator)
 - [ ] The full loop runs **headless in CI** via Playwright, producing
       screenshots that a human can review
 
 *Architecture checks — these must hold, but they are not the target.
 They prove the Minecraft-style split is real, not that multiplayer works:*
 
-- [ ] The client holds no authoritative state: a second browser tab sees the
-      same world and the same edits
-- [ ] Single-player is a server session with one client. **No separate
-      offline path exists in the code**
+- [x] The client holds no authoritative state: a second browser tab sees the
+      same world and the same edits (**D30** — the server owns the player
+      and the client reconciles against it. Measured: two browser sessions,
+      each with its own player, and the second draws the first's body at
+      the server's authoritative position; proved by a negative control.
+      **D32** gives the *edits* half its teeth: the client asks the server
+      to change a block and the **server** is the one that changes it, so
+      the second tab's world changes too
+      that changes **571 pixels of one frame** and nothing else. The
+      *edits* half of the check is still ahead of the code: block editing
+      has no network path yet, so there are no edits to share.)
+- [x] Single-player is a server session with one client. **No separate
+      offline path exists in the code** (**D30** — there is no offline path
+      to have: the client cannot start without the server's answer, and
+      the code has no way to simulate a player the server has not seen.)
 
 #### Art direction — Phase 0 deliverable
 
 Decision **D15** settled the process: the direction is chosen from **concept
 art**, before any content production, because art direction changes the asset
 pipeline and the pipeline is expensive to build twice.
+
+**The direction is chosen (D31, 2026-12-02): reading 09, *strata canyon
+town*.** Red sandstone strata, wooden frontier architecture, one warm low
+sun, violet shadows — with the five-rule rulebook below as the contract, the
+irrigated valley in the first slice, and the town plan decided.
 
 Nine exploration renders exist in `concept-art/`, with the full write-up in
 `docs/ART-DIRECTION.md` and the prompts and measurements in
@@ -547,11 +596,13 @@ Nine exploration renders exist in `concept-art/`, with the full write-up in
    ground is worn into paths by hooves and boots. This kills the plastic-toy
    read *and* sells "survival crafting" with no UI element.
 
-**Recommended direction (Grover, 2026-12-01): *strata canyon town*** — red
+**Chosen direction (Kyle, 2026-12-02 — D31): *strata canyon town*** — red
 sandstone strata, wooden frontier architecture, one warm low sun, violet
 shadows. It is the synthesis of the strongest landscape reading (geology over
-blocks) and the strongest town reading (light is the subject). **The choice
-itself is Kyle's**; this is the recommendation on the table.
+blocks) and the strongest town reading (light is the subject). The five
+texture rules and the three world rules above are the contract with it: the
+rulebook does not restate the direction, it *is* the direction, expressed as a
+palette, a set of painters and a set of measured checks that fail the build.
 
 **Explicit failure condition:** if the town generator produces noise rather
 than a town, Phase 0 has failed regardless of what else works. That is the
@@ -621,7 +672,7 @@ They are recorded here with their answers and the decision each became.
 | 2 | Physics: Rapier or Havok WASM? | **Rapier** — and don't look at `specialists-web` | D12 |
 | 3 | Multiplayer scope in the proof? | **Plan MC-style multiplayer architecture; focus on the single-player experience first** | D13 |
 | 4 | What goes in the Phase 0 slice? | **Evo recommends, chosen so it scales easily** | D14 |
-| 5 | Art direction? | **Concept art from Grover** | D15 |
+| 5 | Art direction? | **Chosen: 09, *strata canyon town*** — the rulebook is the contract (D15 settled the process, D31 the choice) | D15, D31 |
 | 6 | Single-player-first or multiplayer-first? | **Exactly as recommended** — multiplayer-capable core, single-player content first | D13 |
 
 ### Still open
@@ -987,6 +1038,261 @@ in a picture, and the headless-playtest box (still unticked) is what
 would catch that. And the haze softens the far edge rather than hiding
 it: hiding it is a question about how much world to stream.
 
+**D31 — 2026-12-02 — The art direction is chosen, and so is the shape of the town.**
+Kyle chose the direction on 2026-12-02: **reading 09, *strata canyon town***
+— red sandstone strata, wooden frontier architecture, one warm low sun,
+violet shadows — with the **five-rule rulebook** as the contract rather than
+as a mood board, and the **irrigated valley** in the first slice. The renders
+that chose it are exploration renders, not production art, and the rulebook
+says so: the palette hexes were *supplied in the prompts*, the model largely
+followed them, and whatever wins gets rebuilt from the rulebook rather than
+upscaled from a PNG. The atlas is procedural today — which satisfies "never
+pixel art, always weathered, tiles seamlessly", and the CI checks enforce it —
+and a hand-painted atlas is a later **swap**, because the manifest is the
+contract between the pipeline and the game.
+
+The **valley goes in the first slice** because green is a *mechanic* here,
+not a colour: green means water means life means you found the valley, and it
+is the cheapest proof of the palette-as-language idea the rulebook claims. It
+is also where a town makes sense, so one biome test tests the town too.
+
+The **town plan is decided**, and it is decided against the spec's own
+failure condition — "if the town generator produces noise rather than a
+town, Phase 0 has failed regardless of what else works":
+
+1. **Hand-author one town before writing any generator.** A generator whose
+   output you do not know cannot be debugged, and "noise instead of a town"
+   is the named failure mode. So: the templates become data, one town is
+   assembled *by hand* — a street, its plots, hitching posts, a water tower,
+   a telegraph line — it is looked at in the browser and fixed, and only then
+   does the thing that varies it get written.
+2. **The blueprint format is boxes at more than one scale, not a voxel
+   bitmap.** A bitmap cannot express a quarter-block window frame, and the
+   scale-hierarchy rule needs one. This implies an engine capability that
+   does not exist yet: a chunk is one block per cell and the mesher emits one
+   quad per face. So a chunk grows a **second channel — a list of detail
+   boxes** (position, size, material, rotation) that the mesher turns into
+   extra quads. It is additive: the run-length-encoded voxel payload is
+   untouched, and the wire format gains a section. This is also where props
+   live — lantern, barrel, hitching post, water tower — so one code path
+   draws a town and a dropped barrel.
+3. **Wear is a generation step, not a texture.** Rule 5 wants everything
+   weathered, and no texture can give you a missing plank or a patched roof.
+   The generator stamps it per building, from the same seeded RNG, so it
+   stays reproducible.
+4. **The frontier street is the first town type.** The mine headframe, the
+   ore claims and the rail spur are Phase 1, and building them first would
+   split the layout grammar in half before it has ever produced a town.
+
+Rejected: writing the generator first and iterating on its output (the
+failure mode the spec names); a voxel-bitmap template format (it cannot
+express the scale hierarchy, and it cannot be edited at the window frame);
+putting sub-voxel geometry *into* the voxel grid (it would break the chunk
+wire format and the mesher for no gain, when detail boxes ride alongside
+instead); deferring the valley to Phase 3 (it is the cheapest proof of the
+palette-as-language idea, and it is where a town belongs); a hand-painted
+atlas before the town (the atlas is a swap, and the town is the risk).
+**D34 — 2026-12-02 — The arch was a wall, because the ground was a column.**
+Kyle built an arch, walked into it, and found that the space under the
+lintel had collision. That was D33's simplification taken to its limit
+and found wanting: the ground was **one solid cuboid per column**, from
+the bottom of the world to the top of the column — so a block above a
+hole made the whole column solid, and an arch was a wall.
+
+An arch is not a decoration. It is a doorway, a porch, a mine entrance,
+a roof over a room — and a game about building needs the air to be
+**air**.
+
+**The ground is a stack of runs now.** A column is not one solid thing;
+it is a stack of solid **runs** with air in between: the ground's run,
+the leg of the arch's run, the lintel its own run. Each run is one
+collider, so the cost is unchanged — **one collider a column** for flat
+ground, and one more for the lintel. (Pinned by a test, because the
+whole point of the simplification was that it was cheap.)
+
+What it changes: air is air; a block that floats is a **platform** you
+can stand on; a hole dug into a column is a hole you can fall into; a
+doorway is a doorway. What it does not change: the ground still reaches
+the bottom of the world, so a player who mines it out stands on the
+world floor rather than falling out of the world.
+
+Verified: a sim test walks a player **under** an arch — with the old
+column model it stops at x=7.7, against the wall; the client's test
+does the same through the client's own path; the collider count is
+pinned; and in the browser a player walked straight through a floating
+block's column, from z=12 to z=1 with x unchanged.
+
+**D33 — 2026-12-02 — The collision was a lie, and the freeze was a debug build.**
+Kyle played the edits on the dev server and found two things: a freeze
+after a block was placed or broken, and blocks that **another** client
+had placed had no collision — you could stand half-way inside one. Both
+were real, and both were the same kind of mistake: something that was
+built once and never built again.
+
+**The freeze was the mesher, and the mesher was in a debug build.** The
+mesher runs on the browser's **main thread** — it has to, it writes the
+geometry the renderer draws — and an edit re-meshes the chunk that
+changed **and its four neighbours**, because a chunk's light along its
+border belongs to the blocks next door. Measured, in the browser: a
+**debug** wasm meshes a chunk in **62ms** against **8ms** in release
+(the benchmark is in the tree: `cargo test -p western-client --release
+mesh_timing -- --ignored --nocapture`), and five chunks of that in one
+frame is a **457ms long task** — half a second of frozen picture, every
+time a block changed. Two fixes, and both of them are the honest ones:
+the dev server serves the **release** client by default, because a dev
+server is what a person *plays* and a debug wasm is eight times the
+size and seven times the work; and the neighbours are **spread over the
+frames that follow**, one chunk per frame, because the light along a
+border settles in a frame or two anyway. Measured after: **no long
+tasks at all**, and the worst frame **38ms** against a 25ms baseline —
+where before it was **504ms**.
+
+**The collision was the ground, and the ground was built once.** The
+ground *is* the collision: a column of colliders, built from the
+blocks. The client built it when the chunk arrived and **never again**
+— so a block another client placed was solid on the server and **air**
+in the client's own prediction, and the player walked into it and
+floated inside it. The fix is one rule: **a chunk that changes brings
+its ground with it**.
+
+But the fix needed a shape, because the rule was written **twice** —
+once in the client and once in the server — and that is exactly how the
+bug existed: the server rebuilt its ground on an edit and the client
+did not, and nothing said they had to agree. So the ground now lives in
+**one place**, in the simulation crate, and the client and the server
+both use it. Two details came out of writing it once:
+
+- The new ground goes in **before** the old ground comes out. A player
+  standing on the changed blocks is never standing on nothing for a
+  frame: the new ground catches them, and then the old ground is taken
+  away.
+- A player who does **not** have a chunk's ground is not given it. The
+  ground of a chunk the player was never told about is not the
+  player's to stand on.
+
+**The simplification, stated out loud:** the ground is a **column** —
+solid from the bottom of the world up to the top of the column — so a
+block floating in the air makes the whole column solid, and the picture
+shows air where the collision says stone. The client and the server
+share the simplification, which is what makes them agree; it is a lie
+you can see, and it is the price of a ground that is one collider per
+column instead of one per block.
+
+Rejected: meshing on a worker thread (the right answer eventually, and
+a big one — the mesher would need the world's blocks, not just a
+chunk); shortening the sun's shadow reach so the neighbours could not
+change (the mesas would stop casting long shadows, and the long shadow
+is the art direction); a per-block collider model (six thousand
+colliders for the chunks around one player).
+
+**D32 — 2026-12-02 — The server owns the edits: the client asks, the server decides, and the other client sees it.**
+The player was server-owned but the **world** was not: the client could
+not change a block at all, and when it could, the question of who owns
+the change would have been exactly the question **D30** had already
+answered for the player. It is the same answer. The client says what it
+wants — "break that", "put one here" — and the **server** applies the
+edit to the chunk it owns; the changed chunk comes back in the reply, so
+what the client draws is what the server decided, not what it hoped for.
+A client that edited its own copy would be a client with a world nobody
+else can see.
+
+**How a client learns about somebody else's edit** is a **revision**:
+the world counts its edits, and a client asks what has changed since the
+revision it has seen. The usual answer is an empty list, so the client
+can ask on a timer without cost, and the server never has to keep a list
+of who is watching what. The revision is not carried in the chunk: the
+chunk is re-fetched when the revisions say it changed, and a chunk that
+arrives is by definition the newest one — so the extra field would be a
+second thing to keep in step for no gain.
+
+Two things the server had to decide, and both are decisions a client
+could have made for it if the client were the owner:
+
+1. **What an edit means.** A break is solid to air; a place is air to
+   solid. Replacing a solid block with another solid block is **not** an
+   edit — it is a way to erase a wall without breaking it — so the server
+   refuses it. The rule is the server's, and it is a rule about the
+   *world*, not about this client.
+2. **The ground under a player.** A player's collider is built from the
+   blocks when they joined. Dig the ground out from under them and that
+   collider is a lie — the server would be simulating a world that no
+   longer exists — so an edit rebuilds the ground of the chunk it
+   touched, for every player standing on it.
+
+The client picks the block it is looking at with a **voxel ray** — the
+Amanatides and Woo traversal, stepping from cell boundary to cell
+boundary instead of sampling along the ray and hoping to hit something
+thin. It is a pure function of the world the client was sent, so it is
+tested without a browser: a ray finds the block it is pointed at, misses
+when it is pointed away, stops at the distance it was given, says which
+face it came in through (which is where a new block would go), and stops
+at the edge of the world the client was told about.
+
+**Measured, in two browser sessions.** One client breaks a block and the
+other sees it: the second client's picture changes by **1,435 pixels** in
+a tight region at the crosshair, against a **control of 0 pixels** for
+two captures with nothing happening in between. The second client then
+sees a block placed as well — **6,042 pixels**, which is the new block
+*and* the shadow it casts on the cliff behind it. The server's own copy
+of the chunk is the one everybody reads: a break is `0` in it, a placed
+block is the block the client asked for, and a client that never joined
+is refused with **HTTP 400**.
+
+Rejected: the client editing its own copy (it would be a world of one);
+pushing the edits to the clients (the server would have to keep a list
+of who is watching what, and the revision answers the same question for
+free); putting the revision inside the chunk payload (a second thing to
+keep in step, for no gain); letting a solid block be silently replaced
+(a way to erase a wall without breaking it).
+
+**D30 — 2026-12-02 — The server owns the player, the client predicts and reconciles, and the proof is a server that lies.**
+**D29** settled the shape of the answer; this is the answer, built and
+measured. The server runs a `PlayerSession` per client: it owns the
+player, it advances that player on its own clock — a 60 Hz tick, one
+input per tick — and it publishes an authoritative state (the player's
+feet, its velocity, whether it is grounded, and **the number of the last
+input it consumed**). The client sends ordered inputs and predicts
+locally with the *same* `western-sim` code the server runs. When the
+server's answer arrives, the client compares it with **its own answer
+for that same input**, rewinds to the server's answer, replays the
+inputs the server has not seen, and eases the camera over the
+difference. A correction of more than two blocks snaps instead: that is
+not lag, it is a different world.
+
+Two things were settled by measurement rather than by argument.
+**First, the comparison has to be like-for-like.** The server's answer
+is about an input the client produced a moment ago; comparing it with
+the client's *current* position compares two different moments and
+looks like a disagreement when there is none — the client is always a
+little ahead of the server, and that is the prediction doing its job.
+The page shows the pair for the same input, and the number beside them
+is the honest one. **Second, the correction has to be proved, not
+claimed.** The server can be told to publish a position three blocks
+from the truth (`?desync=3`), which shifts the *published* position and
+not the simulation. With the correction on, the client **follows the
+lie**; with the correction off (`?reconcile=0`), the same server
+publishing the same lie leaves the client **3.000 blocks apart**, and
+the panel says `ignored`. The difference between those two runs is the
+reconciliation and nothing else.
+
+Three defects were found by looking at the running client rather than
+by reading the code, and all three are now permanent tests: the
+client's record of its own answers was not updated when a correction
+replayed the inputs, so the reported error never came back down; a
+request that failed on the way out **dropped its inputs**, which left
+the two simulations permanently apart; and the server took the same
+input twice, so a retried request moved the player twice. The client
+now puts a failed request's inputs back at the front of the queue, and
+the server ignores an input it has already taken.
+
+Rejected: sending the player's position to the server (that is client
+authority wearing a server's coat); the client deciding it is right and
+the server agreeing (the server is the owner, so it decides); a
+separate physics implementation for the client (the prediction would
+drift from the truth by construction); dropping the inputs of a failed
+request (the two simulations would then be permanently apart, and no
+correction can fix a gap that is not a difference but a hole).
+
 **D29 — 2026-12-01 — The server owns the player, and the first transport is the one the dev server already has.**
 The player's position is currently the client's alone: the client
 simulates it and the server has never heard of it, so the "the client
@@ -1088,6 +1394,127 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-02 — The art direction is chosen, and the town has a shape (D31).**
+- **Kyle chose: reading 09, *strata canyon town*** — red sandstone strata,
+  wooden frontier architecture, one warm low sun, violet shadows — with the
+  **five-rule rulebook** as the contract rather than as a mood board. The
+  Phase 0 art-direction box is ticked.
+- **The irrigated valley is in the first slice.** Green is a *mechanic*
+  here, not a colour: green means water means life means you found the
+  valley. It is the cheapest proof of the palette-as-language idea, and it
+  is where a town makes sense, so one biome test tests the town too.
+- **The town plan, decided against the spec's own failure condition**
+  ("if the town generator produces noise rather than a town, Phase 0 has
+  failed regardless of what else works"):
+  1. **Hand-author one town before writing any generator.** A generator
+     whose output you do not know cannot be debugged.
+  2. **Blueprints are boxes at more than one scale, not a voxel bitmap** —
+     so a chunk grows a **second channel, a list of detail boxes**, and the
+     mesher turns them into extra quads. The run-length-encoded voxel
+     payload is untouched. This is also where props live.
+  3. **Wear is a generation step, not a texture** — a missing plank and a
+     patched roof cannot be painted.
+  4. **The frontier street is the first town type.** The headframe, the
+     ore claims and the rail spur are Phase 1.
+- **Nothing is blocked on the art direction any more.**
+**2026-12-02 — The arch was a wall: the ground is a stack of runs now (D34).**
+- **Found by building one.** Kyle built an arch and walked into it: the
+  air under the lintel had collision.
+- **The cause was D33's simplification**: one solid cubider per column,
+  from the bottom of the world to the top — so a block above a hole made
+  the whole column solid.
+- **The ground is a stack of solid runs now**, with air in between. One
+  collider per run, so the cost is unchanged — one a column for flat
+  ground, one more for a lintel (pinned by a test).
+- **Air is air**: a doorway is a doorway, a floating block is a
+  platform, a hole dug into a column is a hole you can fall into.
+- **Verified**: the sim test walks a player under an arch (with the old
+  model it stops at the wall), the client's test does the same through
+  the client's path, and in the browser a player walked straight through
+  a floating block's column — z=12 to z=1, x unchanged.
+
+**2026-12-02 — The collision was a lie, and the freeze was a debug build (D33).**
+- **Found by playing it.** Kyle tested the edits on the Tailscale dev
+  server: a freeze after an edit, and blocks placed by another client
+  with no collision — you could float half-way inside one.
+- **The freeze was the mesher in a debug build.** It runs on the
+  browser's main thread, and an edit re-meshes five chunks: **457ms**
+  of long task in a debug build, against **62ms** per chunk of meshing
+  against **8ms** in release. Fixed by serving the **release** client
+  by default and by spreading the neighbours' re-meshing over the
+  frames that follow. Measured after: **no long tasks**, worst frame
+  **38ms** against a 25ms baseline — before, **504ms**.
+- **The collision was the ground, built once and never again.** A
+  chunk that changes now **brings its ground with it**.
+- **The ground lives in one place now** — in the simulation crate, used
+  by the client and the server — because they have to agree about
+  where the ground is, and writing the rule twice is how they stopped
+  agreeing.
+- **The new ground goes in before the old ground comes out**, so a
+  player is never standing on nothing for a frame; and a player who
+  does not have a chunk's ground is not given it.
+
+**2026-12-02 — The server owns the edits (D32).**
+- **The client asks and the server decides.** A click says "break that"
+  or "put one here"; the **server** applies the edit to the chunk it
+  owns and sends the changed chunk back, so the client draws what the
+  server decided.
+- **A client learns about somebody else's edit by asking.** The world
+  counts its edits; a client asks what changed since the revision it
+  has seen, and the usual answer is nothing.
+- **The server decides what an edit means.** A break is solid to air, a
+  place is air to solid, and replacing a solid block with another solid
+  block is refused — it is a way to erase a wall without breaking it.
+- **The ground under a player is rebuilt** when the blocks under it
+  change, or the server would be simulating a world that no longer
+  exists.
+- **Measured, in two browser sessions:** one client breaks a block and
+  the other sees it — **1,435 pixels** in a tight region at the
+  crosshair, against a **control of 0 pixels**. The place is visible
+  too: **6,042 pixels**, the new block and the shadow it casts.
+
+**2026-12-02 — The server owns the player, and the client reconciles (D30).**
+- **The server owns the player now.** It runs a `PlayerSession` per
+  client, advances it on its own 60 Hz clock (one input per tick), and
+  publishes an authoritative state that carries **the number of the last
+  input it consumed**. The client predicts with the same `western-sim`
+  code and reconciles: rewind to the server's answer, replay the inputs
+  the server has not seen, ease the camera over the difference.
+- **The comparison is like-for-like, and it was wrong before it was
+  right.** The first version compared the server's answer with the
+  client's *current* position — two different moments — and the panel
+  said `0.00 apart — agreed` while showing two different sets of
+  coordinates. The panel now shows the server's answer and **the
+  client's own answer for the same input**, side by side, and the number
+  between them is the honest one.
+- **Proved by a server that lies.** `?desync=3` shifts the *published*
+  position three blocks and not the simulation. With the correction on
+  the client follows the lie (4.500 where the truth is 1.500); with
+  `?reconcile=0` it ignores it — **3.000 blocks apart**, panel says
+  `ignored`. One switch between the two runs, and that switch is the
+  reconciliation.
+- **Three defects found by looking, not by reading.** The client's record
+  of its own answers was not updated when a correction replayed the
+  inputs (so the reported error stuck at a constant 1.087 and never came
+  back down); a request that failed on the way out **dropped its
+  inputs**, leaving the two simulations permanently apart — 156 inputs in
+  flight against a server consuming 60/second; and the server took the
+  same input twice, so a retried request would move the player twice.
+  All three are permanent tests now.
+- **A second client sees the first one's player**, at the server's
+  authoritative position. Negative control: with the other players
+  switched off, **571 pixels of one frame change** (max channel delta
+  388), all of them in the other player's box at the middle of the
+  picture.
+- **Measured:** the client produces **60.4 inputs/second** and the server
+  consumes **59.8/second**; the two agree to **0.000 blocks** through
+  thirty seconds of walking. **176 tests pass**, `cargo fmt` and
+  `clippy -D warnings` clean, the client builds to wasm, and the served
+  bytes hash the same as the built ones.
+- **Not yet:** block editing (and therefore no edits to share between
+  clients), persistence across a reload, the town, the horse, the NPC,
+  and the headless CI playtest.
 
 **2026-12-01 — The far country washes toward the sky.**
 - The streamed world ended in a hard line at the edge of the loaded

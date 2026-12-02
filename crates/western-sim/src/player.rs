@@ -66,6 +66,18 @@ impl Player {
         }
     }
 
+    /// Put a player into the world with its **feet** at a point.
+    ///
+    /// The body is a capsule, so its centre is half a player above its
+    /// feet. Spelling that out once means the server and the client
+    /// start their simulations in the same place: a player spawned a
+    /// hundredth of a block apart on the two sides begins its whole
+    /// simulation apart, and the reconciliation spends its whole life
+    /// correcting a difference that never happened.
+    pub fn spawn_at_feet(physics: &mut Physics, feet: Vec3) -> Player {
+        Player::spawn(physics, [feet[0], feet[1] + (PLAYER_HEIGHT / 2.0), feet[2]])
+    }
+
     /// The direction the player wants to walk, in the horizontal plane.
     ///
     /// The direction is *not* normalised: a wish of `[1.0, 0.0]` and a
@@ -149,6 +161,40 @@ impl Player {
     pub fn eye(&self, physics: &Physics) -> Vec3 {
         let feet = self.position(physics);
         [feet[0], feet[1] + EYE_HEIGHT, feet[2]]
+    }
+
+    /// The player's velocity.
+    pub fn velocity(&self, physics: &Physics) -> Vec3 {
+        physics.linvel(self.body).unwrap_or([0.0, 0.0, 0.0])
+    }
+
+    /// Put the player back into a known state.
+    ///
+    /// This is what a client needs to **reconcile**. The server's
+    /// answer says where the player was, how fast it was going and
+    /// whether it was on the ground; the client rewinds its prediction
+    /// to that state and replays the inputs the server has not seen
+    /// yet. Without a rewind the client could only ever *add* to its
+    /// own guess, and a guess that has run away cannot be corrected —
+    /// only made worse.
+    ///
+    /// The position is the player's **feet**, like everywhere else in
+    /// this module.
+    pub fn restore(
+        &mut self,
+        physics: &mut Physics,
+        position: Vec3,
+        velocity: Vec3,
+        grounded: bool,
+    ) {
+        let centre = [
+            position[0],
+            position[1] + (PLAYER_HEIGHT / 2.0),
+            position[2],
+        ];
+        physics.set_position(self.body, centre);
+        physics.set_linvel(self.body, velocity);
+        self.was_grounded = grounded;
     }
 
     /// Is the player on the ground?
@@ -289,5 +335,68 @@ mod tests {
             (back - standing).abs() < 0.2,
             "the player landed at {back} instead of {standing}"
         );
+    }
+
+    #[test]
+    fn a_player_can_be_rewound_to_a_known_state() {
+        let (mut physics, mut player) = world_with_player();
+        for _ in 0..200 {
+            player.update(&mut physics, 1.0 / 60.0);
+        }
+        player.wish([1.0, 0.0]);
+        for _ in 0..60 {
+            player.update(&mut physics, 1.0 / 60.0);
+        }
+        assert!(player.position(&physics)[0] > 12.0, "the player walked");
+
+        // The server says: here, at rest, on the ground.
+        player.restore(&mut physics, [8.0, 21.0, 8.0], [0.0, 0.0, 0.0], true);
+
+        let feet = player.position(&physics);
+        assert!((feet[0] - 8.0).abs() < 0.01, "the player is at {feet:?}");
+        assert!((feet[1] - 21.0).abs() < 0.01, "the player is at {feet:?}");
+        assert!(player.grounded(), "the player was put on the ground");
+        assert_eq!(player.velocity(&physics), [0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_rewound_player_replays_the_same_way() {
+        // This is the whole basis of the reconciliation: the client
+        // rewinds to the server's answer and replays the inputs the
+        // server has not seen, and the result has to land where the
+        // client's own prediction landed. If a replay is not
+        // reproducible, every reconciliation introduces a new error.
+        let (mut physics, mut player) = world_with_player();
+        for _ in 0..200 {
+            player.update(&mut physics, 1.0 / 60.0);
+        }
+
+        // The state the run starts from, captured exactly — a replay
+        // from a *different* state is not a replay.
+        let start = (
+            player.position(&physics),
+            player.velocity(&physics),
+            player.grounded(),
+        );
+
+        let run = |player: &mut Player, physics: &mut Physics| {
+            player.wish([1.0, 0.0]);
+            for _ in 0..30 {
+                player.update(physics, 1.0 / 60.0);
+            }
+            player.position(physics)
+        };
+
+        let first = run(&mut player, &mut physics);
+
+        player.restore(&mut physics, start.0, start.1, start.2);
+        let second = run(&mut player, &mut physics);
+
+        for axis in 0..3 {
+            assert!(
+                (first[axis] - second[axis]).abs() < 0.01,
+                "the replay landed at {second:?} instead of {first:?}"
+            );
+        }
     }
 }

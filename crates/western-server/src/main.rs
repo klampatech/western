@@ -71,6 +71,17 @@ fn options(args: &[String]) -> Options {
                 options.atlas_path = PathBuf::from(&args[i + 1]);
                 i += 2;
             }
+            "--client-profile" if i + 1 < args.len() => {
+                let profile = args[i + 1].clone();
+                if profile != "release" && profile != "debug" {
+                    eprintln!(
+                        "western server: --client-profile must be release or debug, not {profile}"
+                    );
+                    std::process::exit(2);
+                }
+                options.set_profile(&profile);
+                i += 2;
+            }
             "--chunk" if i + 2 < args.len() => {
                 options.chunk = (
                     args[i + 1].parse().unwrap_or(0),

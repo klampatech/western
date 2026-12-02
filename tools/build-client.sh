@@ -14,10 +14,31 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 TARGET=wasm32-unknown-unknown
-OUT=target/$TARGET/debug
 
-echo "building the client for $TARGET"
-cargo build --target $TARGET -p western-client
+# The profile is a choice, not an accident. A **debug** wasm is seven
+# times slower than a release one — measured, on the mesher: 62ms to
+# build one chunk's mesh in debug, 8ms in release. The mesher runs on
+# the browser's main thread, so a debug client *feels* it: every
+# re-mesh after an edit is a visible hitch. The release build is the
+# one a person plays.
+#
+#   tools/build-client.sh          # release (what a person plays)
+#   tools/build-client.sh debug    # debug (what a debugger wants)
+PROFILE=release
+case "${1:-}" in
+  debug) PROFILE=dev ;;
+  release|"") PROFILE=release ;;
+  *) echo "usage: tools/build-client.sh [debug|release]" >&2; exit 2 ;;
+esac
+# Cargo calls the development profile "dev"; the directory it builds
+# into is called "debug". The build script and the server both have to
+# agree on the directory name, so the mapping lives here.
+DIR=debug
+[ "$PROFILE" = release ] && DIR=release
+OUT=target/$TARGET/$DIR
+
+echo "building the client for $TARGET ($DIR)"
+cargo build --target $TARGET -p western-client --profile $PROFILE
 
 BINDGEN_VERSION=$(awk '/^name = "wasm-bindgen"$/{getline; print $3; exit}' Cargo.lock | tr -d '"')
 echo "generating the glue with wasm-bindgen $BINDGEN_VERSION"

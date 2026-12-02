@@ -115,17 +115,21 @@ impl std::fmt::Display for WireError {
 impl std::error::Error for WireError {}
 
 /// A reader over a byte slice.
-struct Cursor<'a> {
+///
+/// It is `pub(crate)` rather than private so that the player's messages
+/// can be read with the same reader as the chunk's: two readers over
+/// the same wire format is two places for a message to be misread.
+pub(crate) struct Cursor<'a> {
     bytes: &'a [u8],
     at: usize,
 }
 
 impl<'a> Cursor<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
+    pub(crate) fn new(bytes: &'a [u8]) -> Self {
         Self { bytes, at: 0 }
     }
 
-    fn take(&mut self, count: usize) -> Result<&'a [u8], WireError> {
+    pub(crate) fn take(&mut self, count: usize) -> Result<&'a [u8], WireError> {
         if self.at + count > self.bytes.len() {
             return Err(WireError::Truncated);
         }

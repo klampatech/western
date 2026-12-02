@@ -1,9 +1,18 @@
 //! The client's view of the world.
 //!
 //! The client does not generate the world and it does not own it. It
-//! receives a chunk, it knows which block id is which material, and it
-//! knows which tiles that material has — and from that it makes geometry.
-//! Everything the client knows about the world arrived over the wire.
+//! receives chunks, it knows which block id is which material, and it
+//! knows which tiles that material has — and from that it makes
+//! geometry. Everything the client knows about the world arrived over
+//! the wire.
+//!
+//! A world is **many chunks**, not one. The client is given a chunk
+//! whenever the server sends one, and it asks for the chunks around
+//! where it is. The mesh of a chunk is built from the whole world, so
+//! the ambient occlusion and the cast shadow are right across the seam
+//! between two chunks instead of stopping at it.
+
+use std::collections::BTreeMap;
 
 use western_core::protocol::{BlockTable, ChunkWire};
 use western_core::{AtlasManifest, BlockId};
@@ -12,20 +21,32 @@ use western_world::chunk::{CHUNK_HEIGHT, CHUNK_SIZE, Chunk, ChunkPos};
 
 use crate::mesher::{BlockSource, Mesh, Mesher, TileResolver};
 
-/// The world as the client sees it: one chunk, and what to draw it with.
+/// The world as the client sees it: the chunks it has been sent, and
+/// what to draw them with.
 pub struct ClientWorld {
-    chunk: Chunk,
+    /// The chunks, by position. Ordered, so that the drawing order is
+    /// the same every time — a world that draws in a different order
+    /// each frame is a world whose pictures cannot be compared.
+    chunks: BTreeMap<ChunkPos, Chunk>,
     blocks: BlockTable,
     manifest: AtlasManifest,
 }
 
 impl ClientWorld {
-    /// Build the client's world from what the server sent.
-    pub fn from_wire(
-        wire: &ChunkWire,
-        blocks: BlockTable,
-        manifest: AtlasManifest,
-    ) -> Result<ClientWorld, WorldError> {
+    /// An empty world: no chunks, but the block table and the atlas.
+    pub fn new(blocks: BlockTable, manifest: AtlasManifest) -> ClientWorld {
+        ClientWorld {
+            chunks: BTreeMap::new(),
+            blocks,
+            manifest,
+        }
+    }
+
+    /// Take a chunk that arrived from the server.
+    ///
+    /// The chunk says where it is, so the client never has to be told
+    /// separately which chunk it just received.
+    pub fn insert(&mut self, wire: &ChunkWire) -> Result<ChunkPos, WorldError> {
         let flat = western_core::protocol::chunk_to_flat(wire)?;
         let expected = CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE;
         if flat.len() != expected {
@@ -34,51 +55,90 @@ impl ClientWorld {
                 wanted: expected,
             });
         }
-        let chunk = Chunk::from_flat(ChunkPos::new(wire.pos_x, wire.pos_z), &flat);
-        Ok(ClientWorld {
-            chunk,
-            blocks,
-            manifest,
-        })
+        let pos = ChunkPos::new(wire.pos_x, wire.pos_z);
+        let chunk = Chunk::from_flat(pos, &flat);
+        self.chunks.insert(pos, chunk);
+        Ok(pos)
     }
 
-    /// The chunk's position in the world.
-    pub fn position(&self) -> ChunkPos {
-        self.chunk.pos()
+    /// The positions of the chunks the client has.
+    pub fn positions(&self) -> Vec<ChunkPos> {
+        self.chunks.keys().copied().collect()
     }
 
-    /// The height of the highest solid block in the chunk.
+    /// Forget a chunk that has gone out of range.
+    pub fn remove(&mut self, pos: ChunkPos) {
+        self.chunks.remove(&pos);
+    }
+
+    /// Does the client have this chunk?
+    pub fn has(&self, pos: ChunkPos) -> bool {
+        self.chunks.contains_key(&pos)
+    }
+
+    /// How many chunks the client has.
+    pub fn len(&self) -> usize {
+        self.chunks.len()
+    }
+
+    /// Is the world empty?
+    pub fn is_empty(&self) -> bool {
+        self.chunks.is_empty()
+    }
+
+    /// The block table: which id is which material.
+    pub fn blocks(&self) -> &BlockTable {
+        &self.blocks
+    }
+
+    /// The atlas manifest: which tiles a material has.
+    pub fn manifest(&self) -> &AtlasManifest {
+        &self.manifest
+    }
+
+    /// Build the geometry for one chunk **in isolation** — the
+    /// negative control.
     ///
-    /// The camera starts above this, because a camera that starts inside
-    /// a mesa shows the inside of the world and looks like a bug in the
-    /// renderer rather than a bug in the camera.
-    pub fn highest_block(&self) -> i32 {
-        let mut highest = 0;
-        for y in 0..CHUNK_HEIGHT {
-            for z in 0..CHUNK_SIZE {
-                for x in 0..CHUNK_SIZE {
-                    if let Some(block) = self.chunk.get(x, y, z)
-                        && !block.is_air()
-                    {
-                        highest = highest.max(y as i32);
-                    }
-                }
-            }
+    /// The chunk is meshed as if the world stopped at its border. This
+    /// is what the client used to do, and what a seam looks like: the
+    /// ambient occlusion and the cast shadow stop at the border, so the
+    /// two chunks either side of it are lit as if they were alone.
+    pub fn mesh_chunk_isolated(&self, pos: ChunkPos) -> Option<Mesh> {
+        let chunk = self.chunks.get(&pos)?;
+        // The blocks come from this chunk alone; the tiles still come
+        // from the world, so the only difference is the light.
+        let mesher = Mesher::new(chunk, self, crate::mesher::Sun::default());
+        Some(mesher.mesh(
+            (pos.x * CHUNK_SIZE as i32, pos.z * CHUNK_SIZE as i32),
+            CHUNK_SIZE as i32,
+            CHUNK_HEIGHT as i32,
+        ))
+    }
+
+    /// Build the geometry for one chunk.
+    ///
+    /// The mesh is built from the **whole world**, not from this chunk
+    /// alone: the ambient occlusion of a corner and the sun's shadow
+    /// both reach into the neighbouring chunks, and a chunk meshed in
+    /// isolation has a seam of missing light and shadow down the
+    /// middle of the world.
+    pub fn mesh_chunk(&self, pos: ChunkPos) -> Option<Mesh> {
+        if !self.chunks.contains_key(&pos) {
+            return None;
         }
-        highest
+        let mesher = Mesher::new(self, self, crate::mesher::Sun::default());
+        Some(mesher.mesh(
+            (pos.x * CHUNK_SIZE as i32, pos.z * CHUNK_SIZE as i32),
+            CHUNK_SIZE as i32,
+            CHUNK_HEIGHT as i32,
+        ))
     }
 
     /// The height of the ground at a column, or `None` where there is
     /// nothing at all.
     pub fn surface_height(&self, x: i32, z: i32) -> Option<i32> {
-        let ox = self.chunk.pos().x * CHUNK_SIZE as i32;
-        let oz = self.chunk.pos().z * CHUNK_SIZE as i32;
-        if x < ox || z < oz || x >= ox + CHUNK_SIZE as i32 || z >= oz + CHUNK_SIZE as i32 {
-            return None;
-        }
         for y in (0..CHUNK_HEIGHT).rev() {
-            let block = self.chunk.get((x - ox) as usize, y, (z - oz) as usize);
-            if let Some(block) = block
+            if let Some(block) = self.block_at(x, y as i32, z)
                 && !block.is_air()
             {
                 return Some(y as i32);
@@ -93,40 +153,92 @@ impl ClientWorld {
     /// what a player does.
     pub fn summit(&self) -> Option<(i32, i32, i32)> {
         let mut best: Option<(i32, i32, i32)> = None;
-        for y in 0..CHUNK_HEIGHT {
-            for z in 0..CHUNK_SIZE {
-                for x in 0..CHUNK_SIZE {
-                    let block = self.chunk.get(x, y, z);
-                    if let Some(block) = block
-                        && !block.is_air()
-                    {
-                        let here = (
-                            self.chunk.pos().x * CHUNK_SIZE as i32 + x as i32,
-                            y as i32,
-                            self.chunk.pos().z * CHUNK_SIZE as i32 + z as i32,
-                        );
-                        best = match best {
-                            Some((_, top, _)) if top >= here.1 => best,
-                            _ => Some(here),
-                        };
+        for chunk in self.chunks.values() {
+            let origin = (
+                chunk.pos().x * CHUNK_SIZE as i32,
+                chunk.pos().z * CHUNK_SIZE as i32,
+            );
+            for y in (0..CHUNK_HEIGHT).rev() {
+                let mut found = None;
+                for z in 0..CHUNK_SIZE {
+                    for x in 0..CHUNK_SIZE {
+                        if let Some(block) = chunk.get(x, y, z)
+                            && !block.is_air()
+                        {
+                            found = Some((origin.0 + x as i32, y as i32, origin.1 + z as i32));
+                            break;
+                        }
                     }
+                    if found.is_some() {
+                        break;
+                    }
+                }
+                if let Some(here) = found {
+                    best = match best {
+                        Some((_, top, _)) if top >= here.1 => best,
+                        _ => Some(here),
+                    };
+                    break;
                 }
             }
         }
         best
     }
+}
 
-    /// Build the geometry for the world.
-    pub fn mesh(&self) -> Mesh {
-        let mesher = Mesher::new(self, self, crate::mesher::Sun::default());
-        mesher.mesh(
-            (
-                self.chunk.pos().x * CHUNK_SIZE as i32,
-                self.chunk.pos().z * CHUNK_SIZE as i32,
-            ),
-            CHUNK_SIZE as i32,
-            CHUNK_HEIGHT as i32,
-        )
+/// Where a block is, in the chunk that holds it.
+fn chunk_of(x: i32, z: i32) -> ChunkPos {
+    ChunkPos::new(
+        x.div_euclid(CHUNK_SIZE as i32),
+        z.div_euclid(CHUNK_SIZE as i32),
+    )
+}
+
+impl BlockSource for ClientWorld {
+    /// The block at a world coordinate, or `None` where there is nothing.
+    ///
+    /// This is the whole world's lookup, not one chunk's: the mesher
+    /// asks for the neighbours of a block, and at the edge of a chunk
+    /// those neighbours are in the next chunk along.
+    fn block_at(&self, x: i32, y: i32, z: i32) -> Option<BlockId> {
+        if y < 0 || y >= CHUNK_HEIGHT as i32 {
+            return None;
+        }
+        let pos = chunk_of(x, z);
+        let chunk = self.chunks.get(&pos)?;
+        let local = (
+            (x - pos.x * CHUNK_SIZE as i32) as usize,
+            y as usize,
+            (z - pos.z * CHUNK_SIZE as i32) as usize,
+        );
+        chunk.get(local.0, local.1, local.2).filter(|b| !b.is_air())
+    }
+}
+
+impl BlockSource for Chunk {
+    /// The block at a world coordinate, but only inside this chunk.
+    ///
+    /// Outside the chunk there is nothing — which is exactly the point
+    /// of the negative control.
+    fn block_at(&self, x: i32, y: i32, z: i32) -> Option<BlockId> {
+        if y < 0 || y >= CHUNK_HEIGHT as i32 {
+            return None;
+        }
+        let base = self.pos();
+        let lx = x - base.x * CHUNK_SIZE as i32;
+        let lz = z - base.z * CHUNK_SIZE as i32;
+        if lx < 0 || lz < 0 || lx >= CHUNK_SIZE as i32 || lz >= CHUNK_SIZE as i32 {
+            return None;
+        }
+        self.get(lx as usize, y as usize, lz as usize)
+            .filter(|b| !b.is_air())
+    }
+}
+
+impl TileResolver for ClientWorld {
+    fn tile_for(&self, block: BlockId, x: i32, y: i32, z: i32) -> Option<u32> {
+        let material = self.blocks.material_of(block)?;
+        self.manifest.pick_tile(material, x, y, z)
     }
 }
 
@@ -155,31 +267,6 @@ impl std::error::Error for WorldError {}
 impl From<western_core::protocol::WireError> for WorldError {
     fn from(e: western_core::protocol::WireError) -> Self {
         WorldError::Wire(e)
-    }
-}
-
-impl BlockSource for ClientWorld {
-    fn block_at(&self, x: i32, y: i32, z: i32) -> Option<BlockId> {
-        if x < 0 || z < 0 || y < 0 {
-            return None;
-        }
-        let (ox, oz) = (
-            self.chunk.pos().x * CHUNK_SIZE as i32,
-            self.chunk.pos().z * CHUNK_SIZE as i32,
-        );
-        if x >= ox + CHUNK_SIZE as i32 || z >= oz + CHUNK_SIZE as i32 || y >= CHUNK_HEIGHT as i32 {
-            return None;
-        }
-        self.chunk
-            .get((x - ox) as usize, y as usize, (z - oz) as usize)
-            .filter(|b| !b.is_air())
-    }
-}
-
-impl TileResolver for ClientWorld {
-    fn tile_for(&self, block: BlockId, x: i32, y: i32, z: i32) -> Option<u32> {
-        let material = self.blocks.material_of(block)?;
-        self.manifest.pick_tile(material, x, y, z)
     }
 }
 
@@ -220,30 +307,129 @@ mod tests {
         }
     }
 
+    /// A chunk with one solid block in it, at a position.
+    fn chunk_wire(pos: ChunkPos, block_at: (usize, usize, usize)) -> ChunkWire {
+        let mut blocks = vec![0u16; 16 * 128 * 16];
+        let (x, y, z) = block_at;
+        blocks[y * 16 * 16 + z * 16 + x] = 1;
+        chunk_from_flat(pos.x, pos.z, &blocks, &[0, 1])
+    }
+
     #[test]
-    fn a_world_built_from_the_wire_matches_the_wire() {
-        let blocks = vec![0u16; 16 * 128 * 16];
-        let wire = chunk_from_flat(0, 0, &blocks, &[0]);
-        let world = ClientWorld::from_wire(&wire, table(), manifest()).unwrap();
-        assert_eq!(world.position(), ChunkPos::new(0, 0));
-        assert!(world.mesh().quads.is_empty());
+    fn a_chunk_arrives_where_it_says_it_is() {
+        let mut world = ClientWorld::new(table(), manifest());
+        let pos = world
+            .insert(&chunk_wire(ChunkPos::new(3, -2), (0, 0, 0)))
+            .unwrap();
+        assert_eq!(pos, ChunkPos::new(3, -2));
+        assert!(world.has(ChunkPos::new(3, -2)));
+        assert_eq!(world.positions(), vec![ChunkPos::new(3, -2)]);
+        assert_eq!(world.len(), 1);
     }
 
     #[test]
     fn a_chunk_of_the_wrong_size_is_refused() {
         let wire = chunk_from_flat(0, 0, &[1, 2, 3], &[1, 2, 3]);
-        let result = ClientWorld::from_wire(&wire, table(), manifest());
+        let mut world = ClientWorld::new(table(), manifest());
+        let result = world.insert(&wire);
         assert!(matches!(result, Err(WorldError::WrongLength { .. })));
     }
 
     #[test]
     fn a_block_becomes_a_tile() {
-        let mut blocks = vec![0u16; 16 * 128 * 16];
-        blocks[0] = 1;
-        let wire = chunk_from_flat(0, 0, &blocks, &[0, 1]);
-        let world = ClientWorld::from_wire(&wire, table(), manifest()).unwrap();
+        let mut world = ClientWorld::new(table(), manifest());
+        world
+            .insert(&chunk_wire(ChunkPos::new(0, 0), (0, 0, 0)))
+            .unwrap();
         let tile = world.tile_for(BlockId::from_raw(1), 0, 0, 0);
         assert!(tile.is_some(), "a solid block has no tile");
+    }
+
+    #[test]
+    fn the_world_is_looked_up_across_chunk_borders() {
+        // The mesher asks for the neighbours of a block, and at the edge
+        // of a chunk those neighbours are in the chunk next door. If
+        // the lookup stopped at the chunk, every chunk border would
+        // have a seam of missing light and shadow down it.
+        let mut world = ClientWorld::new(table(), manifest());
+        world
+            .insert(&chunk_wire(ChunkPos::new(0, 0), (15, 5, 8)))
+            .unwrap();
+        world
+            .insert(&chunk_wire(ChunkPos::new(1, 0), (0, 5, 8)))
+            .unwrap();
+
+        // Block (15, 5, 8) is in chunk 0; block (16, 5, 8) is in chunk 1.
+        assert!(world.block_at(15, 5, 8).is_some(), "the first block");
+        assert!(
+            world.block_at(16, 5, 8).is_some(),
+            "the block over the border"
+        );
+        assert!(world.block_at(14, 5, 8).is_none(), "nothing before it");
+        assert!(world.block_at(17, 5, 8).is_none(), "nothing after it");
+    }
+
+    #[test]
+    fn a_chunk_can_be_meshed_on_its_own() {
+        let mut world = ClientWorld::new(table(), manifest());
+        world
+            .insert(&chunk_wire(ChunkPos::new(0, 0), (0, 0, 0)))
+            .unwrap();
+        let mesh = world.mesh_chunk(ChunkPos::new(0, 0)).unwrap();
+        // One block in the corner: six faces, each one quad.
+        assert_eq!(mesh.quads.len(), 6, "a lone block has six faces");
+        assert!(world.mesh_chunk(ChunkPos::new(1, 0)).is_none());
+    }
+
+    #[test]
+    fn the_mesh_of_a_chunk_reaches_into_its_neighbour() {
+        // Two chunks side by side, each with a block at the border.
+        // The block in the left chunk has its eastern corners shaded
+        // by the block next door — but only if the chunk is meshed
+        // against the whole world. Meshed alone, the border of the
+        // world is a line of missing shadow.
+        let mut world = ClientWorld::new(table(), manifest());
+        world
+            .insert(&chunk_wire(ChunkPos::new(0, 0), (15, 30, 8)))
+            .unwrap();
+        world
+            .insert(&chunk_wire(ChunkPos::new(1, 0), (0, 30, 8)))
+            .unwrap();
+
+        let whole = world.mesh_chunk(ChunkPos::new(0, 0)).unwrap();
+        let alone = world.mesh_chunk_isolated(ChunkPos::new(0, 0)).unwrap();
+
+        // The top face of the block at the border, lit with the world
+        // around it and lit with nothing around it.
+        let lights = |mesh: &Mesh| -> Vec<f32> {
+            mesh.quads
+                .iter()
+                .filter(|q| q.vertices[0].position[1] > 30.5 && q.vertices[0].position[0] > 15.0)
+                .flat_map(|q| q.vertices.iter().map(|v| v.light))
+                .collect()
+        };
+
+        let whole_lights = lights(&whole);
+        let alone_lights = lights(&alone);
+        assert!(!whole_lights.is_empty(), "the border face was not meshed");
+        assert_ne!(
+            whole_lights, alone_lights,
+            "the chunk was meshed the same either way — the neighbour changed nothing"
+        );
+    }
+
+    #[test]
+    fn the_ground_height_is_found_across_chunks() {
+        let mut world = ClientWorld::new(table(), manifest());
+        world
+            .insert(&chunk_wire(ChunkPos::new(0, 0), (15, 20, 8)))
+            .unwrap();
+        world
+            .insert(&chunk_wire(ChunkPos::new(1, 0), (0, 30, 8)))
+            .unwrap();
+        assert_eq!(world.surface_height(15, 8), Some(20));
+        assert_eq!(world.surface_height(16, 8), Some(30));
+        assert_eq!(world.surface_height(100, 100), None);
     }
 
     #[test]

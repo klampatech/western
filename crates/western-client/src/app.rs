@@ -19,13 +19,20 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{HtmlCanvasElement, KeyboardEvent, MouseEvent};
 
+use std::collections::BTreeSet;
+
 use western_core::atlas::AtlasManifest;
 use western_core::protocol::BlockTable;
+use western_world::chunk::ChunkPos;
 
 use crate::camera::{Camera, Input, advance};
 use crate::render::webgl2::WebGl2Renderer;
-use crate::render::{RenderFrame, Renderer};
+use crate::render::{ChunkMesh, RenderFrame, Renderer};
+use crate::stream::{ChunkPlan, Geometry, chunk_at};
 use crate::world::ClientWorld;
+
+/// How many chunks around the camera the client keeps.
+const RADIUS: i32 = 2;
 
 /// Start the client.
 #[wasm_bindgen(start)]
@@ -46,6 +53,16 @@ fn log(message: &str) {
                 line.set_inner_html(message);
                 let _ = panel.append_child(&line);
             }
+            // The log is a rolling window, not a transcript: a world
+            // that streams logs a line per chunk, and a panel that
+            // grows forever covers the thing it is describing.
+            while panel.child_element_count() > 12 {
+                if let Some(first) = panel.first_element_child() {
+                    let _ = panel.remove_child(&first);
+                } else {
+                    break;
+                }
+            }
         }
     }
 }
@@ -65,43 +82,62 @@ async fn boot() -> Result<(), String> {
         .map_err(|e| format!("the manifest did not parse: {e}"))?;
     let blocks: BlockTable = serde_json::from_slice(&fetch("/world.json").await?)
         .map_err(|e| format!("the block table did not parse: {e}"))?;
-    let chunk_bytes = fetch("/chunk.bin").await?;
-    let wire = western_core::protocol::ChunkWire::decode(&chunk_bytes)
-        .map_err(|e| format!("the chunk did not decode: {e}"))?;
 
-    let world = Rc::new(
-        ClientWorld::from_wire(&wire, blocks, manifest.clone())
-            .map_err(|e| format!("the world did not build: {e}"))?,
-    );
-    let mesh = Rc::new(world.mesh());
+    let plan = ChunkPlan::new(RADIUS);
+    let world = Rc::new(RefCell::new(ClientWorld::new(blocks, manifest.clone())));
+    let geometry = Rc::new(RefCell::new(Geometry::new(plan)));
+    // The chunks to draw. Rebuilt when the geometry changes, so the
+    // frame loop does not rebuild it sixty times a second.
+    let drawn: Rc<RefCell<Vec<ChunkMesh>>> = Rc::new(RefCell::new(Vec::new()));
+
+    // The first chunk is fetched before anything else, because the
+    // camera opens above the ground it can see.
+    let centre = ChunkPos::new(0, 0);
+    let wire = fetch_chunk(centre).await?;
+    {
+        let mut w = world.borrow_mut();
+        w.insert(&wire)
+            .map_err(|e| format!("the world did not build: {e}"))?;
+    }
+    {
+        let w = world.borrow();
+        let mut g = geometry.borrow_mut();
+        g.on_chunk(&w, centre);
+    }
+    *drawn.borrow_mut() = geometry.borrow().chunks();
+    log("the first chunk is here");
+
+    // The rest of the neighbourhood arrives in the background: the
+    // world fills in while the player is already looking at it.
+    for pos in plan.wanted(centre) {
+        if pos == centre {
+            continue;
+        }
+        spawn_fetch(world.clone(), geometry.clone(), drawn.clone(), pos);
+    }
 
     // What came out of the mesher, in numbers. A black screen is either
     // a dark texture or a dark light, and the difference is one line of
     // logging rather than an afternoon of guessing.
-    let mut lights: Vec<f32> = mesh
-        .quads
-        .iter()
-        .flat_map(|q| q.vertices.iter().map(|v| v.light))
-        .collect();
-    lights.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let (low, high) = match (lights.first(), lights.last()) {
-        (Some(a), Some(b)) => (*a, *b),
-        _ => (0.0, 0.0),
-    };
-    log(&format!(
-        "meshed {} quads, light {:.3}..{:.3}",
-        mesh.quads.len(),
-        low,
-        high
-    ));
-    if let Some(quad) = mesh.quads.first() {
+    {
+        let chunks = drawn.borrow();
+        let mut lights: Vec<f32> = chunks
+            .iter()
+            .flat_map(|chunk| chunk.mesh.quads.iter())
+            .flat_map(|q| q.vertices.iter().map(|v| v.light))
+            .collect();
+        lights.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let (low, high) = match (lights.first(), lights.last()) {
+            (Some(a), Some(b)) => (*a, *b),
+            _ => (0.0, 0.0),
+        };
+        let quads: usize = chunks.iter().map(|chunk| chunk.mesh.quads.len()).sum();
         log(&format!(
-            "first quad: tile {} uv {:?} light {:.3} shade {:.2} pos {:?}",
-            quad.tile,
-            quad.vertices[0].uv,
-            quad.vertices[0].light,
-            quad.vertices[0].shade,
-            quad.vertices[0].position
+            "meshed {} quads over {} chunks, light {:.3}..{:.3}",
+            quads,
+            chunks.len(),
+            low,
+            high
         ));
     }
 
@@ -143,26 +179,31 @@ async fn boot() -> Result<(), String> {
     log("atlas uploaded");
 
     // The camera opens on the country: above the corner farthest from
-    // the tallest thing in the chunk, high enough to see over it,
-    // looking at the summit.
+    // the tallest thing in view, high enough to see over it, looking
+    // at the summit.
     //
     // A camera at ground level sees a wall of rock, because the world
-    // is ONE chunk: there is no "far enough" to stand back to, and the
-    // only distance that shows the country is up. When the world
-    // streams, this becomes where the player stands, and the framing
-    // question disappears.
-    let summit = world.summit().unwrap_or((8, 24, 8));
-    let corners = [(1, 1), (14, 1), (1, 14), (14, 14)];
-    let corner = corners
-        .iter()
-        .max_by_key(|(x, z)| {
-            let dx = (summit.0 - x).pow(2);
-            let dz = (summit.2 - z).pow(2);
-            dx + dz
-        })
-        .copied()
-        .unwrap_or((1, 1));
-    let standing = world.surface_height(corner.0, corner.1).unwrap_or(22);
+    // is one chunk wide at the start: there is no "far enough" to
+    // stand back to, and the only distance that shows the country is
+    // up. When the world has streamed in, this becomes where the
+    // player stands, and the framing question disappears.
+    let (summit, standing) = {
+        let world = world.borrow();
+        let summit = world.summit().unwrap_or((8, 24, 8));
+        let corners = [(1, 1), (14, 1), (1, 14), (14, 14)];
+        let corner = corners
+            .iter()
+            .max_by_key(|(x, z)| {
+                let dx = (summit.0 - x).pow(2);
+                let dz = (summit.2 - z).pow(2);
+                dx + dz
+            })
+            .copied()
+            .unwrap_or((1, 1));
+        let standing = world.surface_height(corner.0, corner.1).unwrap_or(22);
+        (summit, (corner, standing))
+    };
+    let (corner, standing) = standing;
     let eye = standing.max(summit.1 as i32) + 8;
     let from = glam::Vec3::new(corner.0 as f32 + 0.5, eye as f32, corner.1 as f32 + 0.5);
 
@@ -202,7 +243,11 @@ async fn boot() -> Result<(), String> {
         renderer,
         camera,
         input,
-        mesh,
+        world.clone(),
+        geometry.clone(),
+        drawn.clone(),
+        plan,
+        centre,
         canvas.clone(),
     );
 
@@ -241,6 +286,56 @@ fn camera_from_url(fallback_from: glam::Vec3, fallback_look: (i32, i32, i32)) ->
         glam::Vec3::from(from),
         glam::Vec3::from(look),
     ))
+}
+
+/// Fetch one chunk from the server.
+async fn fetch_chunk(pos: ChunkPos) -> Result<western_core::protocol::ChunkWire, String> {
+    let path = format!("/chunk.bin?x={}&z={}", pos.x, pos.z);
+    let bytes = fetch(&path).await?;
+    western_core::protocol::ChunkWire::decode(&bytes)
+        .map_err(|e| format!("the chunk at {}, {} did not decode: {e}", pos.x, pos.z))
+}
+
+/// Fetch a chunk in the background and put it in the world.
+///
+/// The fetch is not awaited by the frame loop: the world fills in
+/// while the player is already walking through it.
+fn spawn_fetch(
+    world: Rc<RefCell<ClientWorld>>,
+    geometry: Rc<RefCell<Geometry>>,
+    drawn: Rc<RefCell<Vec<ChunkMesh>>>,
+    pos: ChunkPos,
+) {
+    wasm_bindgen_futures::spawn_local(async move {
+        match fetch_chunk(pos).await {
+            Ok(wire) => {
+                let arrived = {
+                    let mut w = world.borrow_mut();
+                    w.insert(&wire).is_ok()
+                };
+                if !arrived {
+                    log(&format!("the chunk at {}, {} was not usable", pos.x, pos.z));
+                    return;
+                }
+                {
+                    let w = world.borrow();
+                    let mut g = geometry.borrow_mut();
+                    g.on_chunk(&w, pos);
+                }
+                *drawn.borrow_mut() = geometry.borrow().chunks();
+                log(&format!(
+                    "the chunk at {}, {} is here ({} chunks)",
+                    pos.x,
+                    pos.z,
+                    world.borrow().len()
+                ));
+            }
+            Err(why) => log(&format!(
+                "the chunk at {}, {} did not arrive: {why}",
+                pos.x, pos.z
+            )),
+        }
+    });
 }
 
 /// Fetch a URL and return its bytes.
@@ -358,12 +453,17 @@ fn wire_input(canvas: &HtmlCanvasElement, input: &Rc<RefCell<Input>>) {
 }
 
 /// The frame loop.
+#[allow(clippy::too_many_arguments)]
 fn loop_frames(
     window: web_sys::Window,
     renderer: Rc<RefCell<WebGl2Renderer>>,
     camera: Rc<RefCell<Camera>>,
     input: Rc<RefCell<Input>>,
-    mesh: Rc<crate::mesher::Mesh>,
+    world: Rc<RefCell<ClientWorld>>,
+    geometry: Rc<RefCell<Geometry>>,
+    drawn: Rc<RefCell<Vec<ChunkMesh>>>,
+    plan: ChunkPlan,
+    mut centre: ChunkPos,
     canvas: HtmlCanvasElement,
 ) {
     let closure_cell: Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>> = Rc::new(RefCell::new(None));
@@ -388,14 +488,42 @@ fn loop_frames(
             state.mouse_dy = 0.0;
         }
 
+        // The world follows the camera. When the camera crosses into
+        // another chunk, the chunks around the new place are fetched
+        // and the ones left far behind are dropped.
+        {
+            let cam = camera.borrow();
+            let here = chunk_at(
+                cam.position.x.floor() as i32,
+                cam.position.z.floor() as i32,
+                western_world::chunk::CHUNK_SIZE as i32,
+            );
+            if here != centre {
+                centre = here;
+                let have: BTreeSet<ChunkPos> = world.borrow().positions().into_iter().collect();
+                for pos in plan.missing(centre, &have) {
+                    spawn_fetch(world.clone(), geometry.clone(), drawn.clone(), pos);
+                }
+                for pos in plan.droppable(centre, &have) {
+                    world.borrow_mut().remove(pos);
+                    geometry.borrow_mut().on_chunk_gone(pos);
+                    log(&format!("dropped the chunk at {}, {}", pos.x, pos.z));
+                }
+                if !plan.droppable(centre, &have).is_empty() {
+                    *drawn.borrow_mut() = geometry.borrow().chunks();
+                }
+            }
+        }
+
         {
             let mut r = renderer.borrow_mut();
             let cam = camera.borrow();
+            let chunks = drawn.borrow();
             r.draw(&RenderFrame {
                 width: canvas.width(),
                 height: canvas.height(),
                 camera: &cam,
-                mesh: &mesh,
+                chunks: &chunks,
             });
         }
 

@@ -1,8 +1,29 @@
+use std::rc::Rc;
+
+use western_world::chunk::ChunkPos;
+
 use crate::camera::Camera;
 use crate::mesher::Mesh;
 
 #[cfg(target_arch = "wasm32")]
 pub mod webgl2;
+
+/// One chunk's geometry, ready to draw.
+#[derive(Debug)]
+pub struct ChunkMesh {
+    /// Where the chunk is in the world.
+    pub pos: ChunkPos,
+    /// Bumped every time the chunk's geometry is rebuilt.
+    ///
+    /// A renderer that watches only the number of quads cannot tell
+    /// "the same geometry" from "different geometry with the same
+    /// number of quads" — and the second one is exactly what a
+    /// re-meshed chunk looks like, because re-meshing a chunk changes
+    /// its corners' light without changing how many faces it has.
+    pub revision: u64,
+    /// The geometry itself.
+    pub mesh: Rc<Mesh>,
+}
 
 /// One frame's worth of work for the renderer.
 ///
@@ -11,14 +32,19 @@ pub mod webgl2;
 /// the whole point of the trait is that the client never talks to a
 /// graphics API — so the geometry and the camera have to reach the
 /// renderer through here.
+///
+/// The geometry is **per chunk**, not one big mesh: the world arrives
+/// a chunk at a time, and a renderer that had to take the whole world
+/// as one buffer would have to rebuild that buffer every time a chunk
+/// arrived.
 #[derive(Debug)]
 pub struct RenderFrame<'a> {
     pub width: u32,
     pub height: u32,
     /// The camera, for anything the renderer wants to know about it.
     pub camera: &'a Camera,
-    /// The geometry to draw.
-    pub mesh: &'a Mesh,
+    /// The chunks to draw.
+    pub chunks: &'a [ChunkMesh],
 }
 
 /// Why a renderer could not do what it was asked.
@@ -102,18 +128,22 @@ mod tests {
     fn the_null_renderer_counts_frames() {
         let mut renderer = NullRenderer::new();
         let camera = Camera::default();
-        let mesh = Mesh::default();
+        let chunks = vec![ChunkMesh {
+            pos: ChunkPos::new(0, 0),
+            revision: 0,
+            mesh: Rc::new(Mesh::default()),
+        }];
         renderer.draw(&RenderFrame {
             width: 1280,
             height: 720,
             camera: &camera,
-            mesh: &mesh,
+            chunks: &chunks,
         });
         renderer.draw(&RenderFrame {
             width: 1280,
             height: 720,
             camera: &camera,
-            mesh: &mesh,
+            chunks: &chunks,
         });
 
         assert_eq!(renderer.frames_drawn(), 2);
@@ -137,13 +167,13 @@ mod tests {
         }
 
         let camera = Camera::default();
-        let mesh = Mesh::default();
+        let chunks: Vec<ChunkMesh> = Vec::new();
         let mut renderer = CountingRenderer(0);
         renderer.draw(&RenderFrame {
             width: 1,
             height: 1,
             camera: &camera,
-            mesh: &mesh,
+            chunks: &chunks,
         });
         assert_eq!(renderer.0, 1);
     }

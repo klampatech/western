@@ -19,14 +19,16 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 
 ---
 
-## ⚠️ CURRENT STATE — 2026-12-01 (after PR #6, the browser client)
+## ⚠️ CURRENT STATE — 2026-12-01 (after PR #7, the streamed world)
 
-**Phase:** 0 — proof. **A human can now run the world.**
+**Phase:** 0 — proof. **A human can now run the world, and the world is
+bigger than one chunk.**
 **Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
-**Canonical spec:** `docs/SPEC.md` (**D23–D25** added)
-**Code written:** five crates, **89 passing tests**, `cargo fmt` and
+**Canonical spec:** `docs/SPEC.md` (**D23–D26** added)
+**Code written:** five crates, **110 passing tests**, `cargo fmt` and
 `clippy -D warnings` clean, the client builds to wasm, and **a browser
-window shows the mesa country with the camera in it.**
+window shows the mesa country with the camera in it — and the country
+keeps going to the horizon in every direction.**
 
 ### What exists now
 
@@ -65,15 +67,42 @@ exactly like a current one.
 ### What does not exist
 
 **No town, no block editing, no collision, no persistence, no netcode, no
-character.** The camera flies through rock. The world is **one 16×16
-chunk** — a postage stamp. There is no second player.
+character.** The camera flies through rock. There is no second player.
+The world **stops in a hard line** at the edge of the loaded chunks —
+there is no fog yet, so the horizon is a cut rather than a distance
+(the fog model is the open question the streamed world just forced).
+
+### The streamed world (D26)
+
+- The server generates **any chunk on demand** and caches it:
+  `/chunk.bin?x=3&z=-2`.
+- The client keeps a **square of chunks around the camera** (5×5 wanted,
+  one ring more kept so the world does not appear and disappear at every
+  border) and **drops the ones left behind**. The rules live in plain
+  Rust (`crates/western-client/src/stream.rs`) — testable without a
+  browser and without a server.
+- A chunk's **mesh is built from the whole world**, so the ambient
+  occlusion and the cast shadow cross the seam. A chunk is **re-meshed at
+  most once** after it first arrives, when the last of its eight
+  neighbours turns up.
+- Each chunk has **its own GPU buffers**, so a chunk arriving costs that
+  one chunk, not the whole world's geometry.
+- Measured in the browser: **34 chunks live at once**, **51 fps** at
+  780×437 under *software* rendering; chunks arrive ahead of the camera
+  and are dropped behind it.
+
+**Proof that the seam is real** (the discipline: break it on purpose and
+look): meshing each chunk in isolation put a visible line of wrong light
+along every chunk border — 7,894 pixels of difference in one frame. The
+same frame without the fault was solid. The probe is gone; a regression
+test (`the_mesh_of_a_chunk_reaches_into_its_neighbour`) guards it.
 
 ### Playtest status
 
-**A human can open a browser tab and walk around the mesa country.** That
-is the first thing a human can run, and it is one Phase 0 box honestly
-ticked. It is not a game yet: nothing can be changed, nothing persists,
-there is no town, and the camera has no body.
+**A human can open a browser tab and fly around a world that is bigger
+than one chunk.** That is the first thing a human can run, and it is two
+Phase 0 boxes honestly ticked. It is not a game yet: nothing can be
+changed, nothing persists, there is no town, and the camera has no body.
 
 The picture was judged by looking at it, and measured: the sky reads
 exactly the palette's `#6fa8a7`, the shade pulls toward the palette's

@@ -23,6 +23,7 @@ use web_sys::{
 };
 
 use western_core::AtlasManifest;
+use western_world::chunk::ChunkPos;
 
 use crate::mesher::Mesh;
 use crate::render::{RenderFrame, RendererError};
@@ -97,13 +98,27 @@ void main() {
 }
 "#;
 
+/// One chunk's geometry, on the GPU.
+///
+/// The world arrives a chunk at a time, so each chunk gets its own
+/// buffer: a chunk that arrives is uploaded once and never touched
+/// again, instead of the whole world's geometry being rebuilt every
+/// time anything changes.
+struct ChunkGpu {
+    pos: ChunkPos,
+    /// The revision of the geometry this buffer holds.
+    revision: u64,
+    vao: WebGlVertexArrayObject,
+    vertex_buffer: WebGlBuffer,
+    index_buffer: WebGlBuffer,
+    /// How many indices to draw.
+    indices: i32,
+}
+
 /// The WebGL2 renderer.
 pub struct WebGl2Renderer {
     ctx: WebGl2RenderingContext,
     program: WebGlProgram,
-    vao: WebGlVertexArrayObject,
-    vertex_buffer: WebGlBuffer,
-    index_buffer: WebGlBuffer,
     uniform_view_projection: WebGlUniformLocation,
     uniform_atlas: WebGlUniformLocation,
     uniform_debug: WebGlUniformLocation,
@@ -112,9 +127,8 @@ pub struct WebGl2Renderer {
     manifest: AtlasManifest,
     width: u32,
     height: u32,
-    /// How many quads the vertex buffer currently holds. The world is
-    /// static for now, so the buffer is only rebuilt when it changes.
-    uploaded_quads: usize,
+    /// The chunks on the GPU, in the order they arrived.
+    chunks: Vec<ChunkGpu>,
     /// Which view to draw. 0 is the game; the rest are diagnostics.
     debug: i32,
 }
@@ -134,15 +148,6 @@ impl WebGl2Renderer {
             })?;
 
         let program = build_program(&ctx)?;
-        let vao = ctx
-            .create_vertex_array()
-            .ok_or_else(|| RendererError::Other("no vertex array".to_string()))?;
-        let vertex_buffer = ctx
-            .create_buffer()
-            .ok_or_else(|| RendererError::Other("no vertex buffer".to_string()))?;
-        let index_buffer = ctx
-            .create_buffer()
-            .ok_or_else(|| RendererError::Other("no index buffer".to_string()))?;
         let texture = ctx
             .create_texture()
             .ok_or_else(|| RendererError::Other("no texture".to_string()))?;
@@ -175,42 +180,6 @@ impl WebGl2Renderer {
         ctx.depth_func(web_sys::WebGl2RenderingContext::LESS);
         ctx.depth_mask(true);
 
-        ctx.bind_vertex_array(Some(&vao));
-        ctx.bind_buffer(
-            web_sys::WebGl2RenderingContext::ARRAY_BUFFER,
-            Some(&vertex_buffer),
-        );
-
-        // The attributes, wired to the interleaved buffer.
-        ctx.enable_vertex_attrib_array(0);
-        ctx.vertex_attrib_pointer_with_i32(
-            0,
-            3,
-            web_sys::WebGl2RenderingContext::FLOAT,
-            false,
-            STRIDE,
-            0,
-        );
-        ctx.enable_vertex_attrib_array(1);
-        ctx.vertex_attrib_pointer_with_i32(
-            1,
-            2,
-            web_sys::WebGl2RenderingContext::FLOAT,
-            false,
-            STRIDE,
-            12,
-        );
-        ctx.enable_vertex_attrib_array(2);
-        ctx.vertex_attrib_pointer_with_i32(
-            2,
-            2,
-            web_sys::WebGl2RenderingContext::FLOAT,
-            false,
-            STRIDE,
-            20,
-        );
-        ctx.bind_vertex_array(None);
-
         // The atlas, sampled with a linear filter.
         ctx.bind_texture(web_sys::WebGl2RenderingContext::TEXTURE_2D, Some(&texture));
         ctx.tex_parameteri(
@@ -239,9 +208,6 @@ impl WebGl2Renderer {
         Ok(WebGl2Renderer {
             ctx,
             program,
-            vao,
-            vertex_buffer,
-            index_buffer,
             uniform_view_projection,
             uniform_atlas,
             uniform_debug,
@@ -250,7 +216,7 @@ impl WebGl2Renderer {
             manifest,
             width: 1,
             height: 1,
-            uploaded_quads: usize::MAX,
+            chunks: Vec::new(),
             debug: 0,
         })
     }
@@ -291,8 +257,17 @@ impl WebGl2Renderer {
         self.debug = view;
     }
 
-    /// Turn the mesh into vertices and upload them.
-    fn upload_mesh(&mut self, mesh: &Mesh) {
+    /// Turn a chunk's mesh into vertices and upload them.
+    ///
+    /// Each chunk gets its own vertex array, vertex buffer and index
+    /// buffer. A chunk's geometry is uploaded once and then left alone
+    /// until it is re-meshed, so the cost of a chunk arriving is the
+    /// cost of that one chunk.
+    fn upload_chunk(&self, pos: ChunkPos, revision: u64, mesh: &Mesh) -> Option<ChunkGpu> {
+        let ctx = &self.ctx;
+        let vao = ctx.create_vertex_array()?;
+        let vertex_buffer = ctx.create_buffer()?;
+        let index_buffer = ctx.create_buffer()?;
         // The bytes are built by hand: WebGL2 only takes a byte array, and
         // a float array would need a cast crate for no gain.
         let mut data: Vec<u8> = Vec::with_capacity(mesh.quads.len() * 4 * FLOATS_PER_VERTEX * 4);
@@ -335,12 +310,41 @@ impl WebGl2Renderer {
             }
         }
 
-        let ctx = &self.ctx;
-        ctx.bind_vertex_array(Some(&self.vao));
+        ctx.bind_vertex_array(Some(&vao));
         ctx.bind_buffer(
             web_sys::WebGl2RenderingContext::ARRAY_BUFFER,
-            Some(&self.vertex_buffer),
+            Some(&vertex_buffer),
         );
+
+        // The attributes, wired to the interleaved buffer.
+        ctx.enable_vertex_attrib_array(0);
+        ctx.vertex_attrib_pointer_with_i32(
+            0,
+            3,
+            web_sys::WebGl2RenderingContext::FLOAT,
+            false,
+            STRIDE,
+            0,
+        );
+        ctx.enable_vertex_attrib_array(1);
+        ctx.vertex_attrib_pointer_with_i32(
+            1,
+            2,
+            web_sys::WebGl2RenderingContext::FLOAT,
+            false,
+            STRIDE,
+            12,
+        );
+        ctx.enable_vertex_attrib_array(2);
+        ctx.vertex_attrib_pointer_with_i32(
+            2,
+            2,
+            web_sys::WebGl2RenderingContext::FLOAT,
+            false,
+            STRIDE,
+            20,
+        );
+
         ctx.buffer_data_with_u8_array(
             web_sys::WebGl2RenderingContext::ARRAY_BUFFER,
             &data,
@@ -348,7 +352,7 @@ impl WebGl2Renderer {
         );
         ctx.bind_buffer(
             web_sys::WebGl2RenderingContext::ELEMENT_ARRAY_BUFFER,
-            Some(&self.index_buffer),
+            Some(&index_buffer),
         );
         ctx.buffer_data_with_u8_array(
             web_sys::WebGl2RenderingContext::ELEMENT_ARRAY_BUFFER,
@@ -356,14 +360,61 @@ impl WebGl2Renderer {
             web_sys::WebGl2RenderingContext::STATIC_DRAW,
         );
         ctx.bind_vertex_array(None);
-        self.uploaded_quads = mesh.quads.len();
+
+        Some(ChunkGpu {
+            pos,
+            revision,
+            vao,
+            vertex_buffer,
+            index_buffer,
+            indices: (mesh.quads.len() * 6) as i32,
+        })
+    }
+
+    /// Forget a chunk's geometry, and give the GPU its memory back.
+    fn delete_chunk(&self, index: usize) {
+        let gpu = &self.chunks[index];
+        let ctx = &self.ctx;
+        ctx.delete_vertex_array(Some(&gpu.vao));
+        ctx.delete_buffer(Some(&gpu.vertex_buffer));
+        ctx.delete_buffer(Some(&gpu.index_buffer));
     }
 }
 
 impl crate::render::Renderer for WebGl2Renderer {
     fn draw(&mut self, frame: &RenderFrame<'_>) {
-        if self.uploaded_quads != frame.mesh.quads.len() {
-            self.upload_mesh(frame.mesh);
+        // The chunks that have gone are given back to the GPU.
+        let wanted: Vec<ChunkPos> = frame.chunks.iter().map(|chunk| chunk.pos).collect();
+        let mut index = 0;
+        while index < self.chunks.len() {
+            if wanted.contains(&self.chunks[index].pos) {
+                index += 1;
+                continue;
+            }
+            self.delete_chunk(index);
+            self.chunks.remove(index);
+        }
+
+        // A chunk that has arrived is uploaded; a chunk whose geometry
+        // was rebuilt is uploaded again. The revision is what tells
+        // the two apart: the number of quads does not.
+        for chunk in frame.chunks {
+            let existing = self.chunks.iter().position(|gpu| gpu.pos == chunk.pos);
+            match existing {
+                Some(index) if self.chunks[index].revision == chunk.revision => {}
+                Some(index) => {
+                    self.delete_chunk(index);
+                    self.chunks.remove(index);
+                    if let Some(gpu) = self.upload_chunk(chunk.pos, chunk.revision, &chunk.mesh) {
+                        self.chunks.push(gpu);
+                    }
+                }
+                None => {
+                    if let Some(gpu) = self.upload_chunk(chunk.pos, chunk.revision, &chunk.mesh) {
+                        self.chunks.push(gpu);
+                    }
+                }
+            }
         }
 
         let ctx = &self.ctx;
@@ -378,7 +429,6 @@ impl crate::render::Renderer for WebGl2Renderer {
         );
 
         ctx.use_program(Some(&self.program));
-        ctx.bind_vertex_array(Some(&self.vao));
         ctx.active_texture(web_sys::WebGl2RenderingContext::TEXTURE0);
         ctx.bind_texture(
             web_sys::WebGl2RenderingContext::TEXTURE_2D,
@@ -397,12 +447,20 @@ impl crate::render::Renderer for WebGl2Renderer {
         ctx.uniform1i(Some(&self.uniform_debug), self.debug);
         ctx.uniform3f(Some(&self.uniform_violet), VIOLET[0], VIOLET[1], VIOLET[2]);
 
-        ctx.draw_elements_with_i32(
-            web_sys::WebGl2RenderingContext::TRIANGLES,
-            (frame.mesh.quads.len() * 6) as i32,
-            web_sys::WebGl2RenderingContext::UNSIGNED_SHORT,
-            0,
-        );
+        // One draw call per chunk. The depth test decides what is in
+        // front, so the order does not matter — but it is the order the
+        // chunks arrived in, so the same world always draws the same
+        // way.
+        for gpu in &self.chunks {
+            ctx.bind_vertex_array(Some(&gpu.vao));
+            ctx.draw_elements_with_i32(
+                web_sys::WebGl2RenderingContext::TRIANGLES,
+                gpu.indices,
+                web_sys::WebGl2RenderingContext::UNSIGNED_SHORT,
+                0,
+            );
+        }
+        ctx.bind_vertex_array(None);
     }
 
     fn resize(&mut self, width: u32, height: u32) {

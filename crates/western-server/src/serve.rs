@@ -11,6 +11,7 @@
 //! encodes it with the real wire format, so what the client draws is what
 //! the game would draw.
 
+use std::collections::HashMap;
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
@@ -61,12 +62,54 @@ struct Assets {
     manifest_json: Vec<u8>,
     atlas_rgba: Vec<u8>,
     world_json: Vec<u8>,
-    chunk: Vec<u8>,
+}
+
+/// The world, generated on demand and remembered.
+///
+/// The client asks for the chunks around where it is, so the server
+/// has to be able to produce any chunk, not just the one it started
+/// with. Generating a chunk is not free, and the client asks for the
+/// same chunks again every time it walks back over them, so the
+/// generated chunks are kept.
+struct World {
+    materials: TerrainMaterials,
+    params: TerrainParams,
+    cache: HashMap<ChunkPos, Vec<u8>>,
+}
+
+impl World {
+    fn new(materials: TerrainMaterials, params: TerrainParams) -> World {
+        World {
+            materials,
+            params,
+            cache: HashMap::new(),
+        }
+    }
+
+    /// The encoded chunk at a position.
+    fn chunk(&mut self, pos: ChunkPos) -> Vec<u8> {
+        if let Some(bytes) = self.cache.get(&pos) {
+            return bytes.clone();
+        }
+        let chunk = terrain::generate_chunk(pos, &self.params, &self.materials);
+        let flat = chunk.to_flat();
+
+        let mut palette: Vec<u16> = Vec::new();
+        for id in &flat {
+            if !palette.contains(id) {
+                palette.push(*id);
+            }
+        }
+        let wire = chunk_from_flat(pos.x, pos.z, &flat, &palette);
+        let bytes = wire.encode();
+        self.cache.insert(pos, bytes.clone());
+        bytes
+    }
 }
 
 /// Serve until the process is stopped.
 pub fn serve(options: Options) -> Result<(), Box<dyn Error + Send + Sync>> {
-    let assets = build_assets(&options)?;
+    let (assets, world) = build_assets(&options)?;
 
     println!(
         "western server: serving {} on http://{}/ — chunk {:?}",
@@ -76,9 +119,12 @@ pub fn serve(options: Options) -> Result<(), Box<dyn Error + Send + Sync>> {
     );
 
     let server = tiny_http::Server::http(&options.addr)?;
+    let mut world = world;
     for request in server.incoming_requests() {
         let url = request.url().to_string();
-        let path = url.split('?').next().unwrap_or("/").to_string();
+        let mut parts = url.splitn(2, '?');
+        let path = parts.next().unwrap_or("/").to_string();
+        let query = parts.next().unwrap_or("");
 
         // The CLIENT's own files are re-read on every request. They
         // change every time the client is rebuilt, and a dev server
@@ -104,7 +150,13 @@ pub fn serve(options: Options) -> Result<(), Box<dyn Error + Send + Sync>> {
             "/atlas.json" => (assets.manifest_json.clone(), "application/json"),
             "/atlas.rgba" => (assets.atlas_rgba.clone(), "application/octet-stream"),
             "/world.json" => (assets.world_json.clone(), "application/json"),
-            "/chunk.bin" => (assets.chunk.clone(), "application/octet-stream"),
+            // The world is generated on demand: the client asks for
+            // the chunks around where it is, so the server has to be
+            // able to produce any chunk in the grid.
+            "/chunk.bin" => (
+                world.chunk(chunk_position(query, options.chunk)),
+                "application/octet-stream",
+            ),
             _ => (b"not found\n".to_vec(), "text/plain"),
         };
 
@@ -135,8 +187,8 @@ fn read_fresh(path: &Path, fallback: &[u8]) -> Vec<u8> {
     std::fs::read(path).unwrap_or_else(|_| fallback.to_vec())
 }
 
-/// Read everything the server needs and generate the world.
-fn build_assets(options: &Options) -> Result<Assets, Box<dyn Error + Send + Sync>> {
+/// Read everything the server needs, and the world it serves.
+fn build_assets(options: &Options) -> Result<(Assets, World), Box<dyn Error + Send + Sync>> {
     let manifest_bytes = std::fs::read(&options.manifest_path)?;
     let manifest: AtlasManifest = serde_json::from_slice(&manifest_bytes)?;
 
@@ -159,8 +211,21 @@ fn build_assets(options: &Options) -> Result<Assets, Box<dyn Error + Send + Sync
     let table = BlockTable { blocks: entries };
     let world_json = serde_json::to_vec(&table)?;
 
-    // The terrain materials, looked up by name.
-    let id_of = |name: &str| -> BlockId {
+    let assets = Assets {
+        index: std::fs::read(&options.index_path)?,
+        glue: std::fs::read(&options.glue_path)?,
+        wasm: std::fs::read(&options.wasm_path)?,
+        manifest_json: manifest_bytes,
+        atlas_rgba,
+        world_json,
+    };
+    let world = World::new(terrain_materials(&manifest), TerrainParams::default());
+    Ok((assets, world))
+}
+
+/// The materials the terrain is made of, looked up in the manifest.
+fn terrain_materials(manifest: &AtlasManifest) -> TerrainMaterials {
+    let id_of = |name: &str| {
         let index = manifest
             .materials
             .iter()
@@ -168,7 +233,7 @@ fn build_assets(options: &Options) -> Result<Assets, Box<dyn Error + Send + Sync
             .unwrap_or_else(|| panic!("the atlas has no material named {name}"));
         BlockId::from_raw((index + 1) as u16)
     };
-    let materials = TerrainMaterials {
+    TerrainMaterials {
         red_rock: id_of("red_rock"),
         cap_rock: id_of("cap_rock"),
         red_rock_pale: id_of("red_rock_pale"),
@@ -179,30 +244,25 @@ fn build_assets(options: &Options) -> Result<Assets, Box<dyn Error + Send + Sync
         cracked_stone: id_of("cracked_stone"),
         water: id_of("water"),
         dry_grass: id_of("dry_grass"),
-    };
-
-    let params = TerrainParams::default();
-    let pos = ChunkPos::new(options.chunk.0, options.chunk.1);
-    let chunk = terrain::generate_chunk(pos, &params, &materials);
-    let flat = chunk.to_flat();
-
-    let mut palette: Vec<u16> = Vec::new();
-    for id in &flat {
-        if !palette.contains(id) {
-            palette.push(*id);
-        }
     }
-    let wire = chunk_from_flat(pos.x, pos.z, &flat, &palette);
+}
 
-    Ok(Assets {
-        index: std::fs::read(&options.index_path)?,
-        glue: std::fs::read(&options.glue_path)?,
-        wasm: std::fs::read(&options.wasm_path)?,
-        manifest_json: manifest_bytes,
-        atlas_rgba,
-        world_json,
-        chunk: wire.encode(),
-    })
+/// Read a chunk position out of a query string.
+///
+/// `/chunk.bin?x=3&z=-2` is the chunk at (3, -2); a request with no
+/// position is the chunk the server was started with.
+fn chunk_position(query: &str, fallback: (i32, i32)) -> ChunkPos {
+    let value = |key: &str| {
+        query
+            .split('&')
+            .find_map(|pair| pair.strip_prefix(key))
+            .and_then(|pair| pair.strip_prefix('='))
+            .and_then(|raw| raw.trim().parse::<i32>().ok())
+    };
+    ChunkPos::new(
+        value("x").unwrap_or(fallback.0),
+        value("z").unwrap_or(fallback.1),
+    )
 }
 
 /// Decode a PNG into raw RGBA bytes.
@@ -262,16 +322,16 @@ mod tests {
         // The server's whole job is to have the world's bytes ready. If
         // this fails, the client has nothing to draw.
         let options = repo_options();
-        let assets = build_assets(&options).expect("the assets build");
+        let (assets, mut world) = build_assets(&options).expect("the assets build");
 
         assert!(!assets.index.is_empty(), "no HTML shell");
         assert!(!assets.glue.is_empty(), "no client glue");
         assert!(!assets.wasm.is_empty(), "no client wasm");
         assert!(!assets.atlas_rgba.is_empty(), "no atlas pixels");
-        assert!(!assets.chunk.is_empty(), "no chunk");
 
         // The chunk must decode back into exactly one chunk's worth.
-        let wire = western_core::protocol::ChunkWire::decode(&assets.chunk).unwrap();
+        let bytes = world.chunk(ChunkPos::new(0, 0));
+        let wire = western_core::protocol::ChunkWire::decode(&bytes).unwrap();
         let flat = western_core::protocol::chunk_to_flat(&wire).unwrap();
         assert_eq!(flat.len(), 16 * 128 * 16);
     }
@@ -302,9 +362,67 @@ mod tests {
     }
 
     #[test]
+    fn a_chunk_can_be_asked_for_by_position() {
+        let options = repo_options();
+        let (_assets, mut world) = build_assets(&options).expect("the assets build");
+
+        for pos in [
+            ChunkPos::new(0, 0),
+            ChunkPos::new(3, -2),
+            ChunkPos::new(-7, 11),
+        ] {
+            let bytes = world.chunk(pos);
+            let wire = western_core::protocol::ChunkWire::decode(&bytes).unwrap();
+            assert_eq!(wire.pos_x, pos.x, "the chunk knows where it is");
+            assert_eq!(wire.pos_z, pos.z, "the chunk knows where it is");
+        }
+    }
+
+    #[test]
+    fn the_query_string_asks_for_a_chunk() {
+        assert_eq!(chunk_position("x=3&z=-2", (0, 0)), ChunkPos::new(3, -2));
+        assert_eq!(chunk_position("z=5", (0, 0)), ChunkPos::new(0, 5));
+        // No position at all is the chunk the server started with.
+        assert_eq!(chunk_position("", (7, 8)), ChunkPos::new(7, 8));
+    }
+
+    #[test]
+    fn the_world_is_continuous_across_chunk_borders() {
+        // The client streams chunks next to each other, so the ground
+        // at the edge of one chunk has to meet the ground at the edge
+        // of the next. If the generator treated each chunk as its own
+        // island, the streamed world would have cliffs down every
+        // border.
+        let options = repo_options();
+        let (_assets, mut world) = build_assets(&options).expect("the assets build");
+
+        let height_of = |bytes: &[u8], x: usize, z: usize| -> i32 {
+            let wire = western_core::protocol::ChunkWire::decode(bytes).unwrap();
+            let flat = western_core::protocol::chunk_to_flat(&wire).unwrap();
+            for y in (0..128).rev() {
+                if flat[y * 16 * 16 + z * 16 + x] != 0 {
+                    return y as i32;
+                }
+            }
+            0
+        };
+
+        for z in [0usize, 5, 11] {
+            let left = world.chunk(ChunkPos::new(0, 0));
+            let right = world.chunk(ChunkPos::new(1, 0));
+            let a = height_of(&left, 15, z);
+            let b = height_of(&right, 0, z);
+            assert!(
+                (a - b).abs() <= 2,
+                "the ground jumps from {a} to {b} across the border at z={z}"
+            );
+        }
+    }
+
+    #[test]
     fn the_block_table_names_every_material() {
         let options = repo_options();
-        let assets = build_assets(&options).expect("the assets build");
+        let (assets, _world) = build_assets(&options).expect("the assets build");
         let table: BlockTable = serde_json::from_slice(&assets.world_json).unwrap();
         assert!(table.material_of(BlockId::from_raw(0)).is_some(), "air");
         assert!(

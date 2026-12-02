@@ -26,7 +26,7 @@ use western_core::AtlasManifest;
 use western_world::chunk::ChunkPos;
 
 use crate::mesher::Mesh;
-use crate::render::{RenderFrame, RendererError};
+use crate::render::{FOG_END, FOG_START, RenderFrame, RendererError};
 
 /// The sky. The palette's teal, `#6fa8a7` — a high desert sky, and the
 /// colour the art direction's renders measured it at.
@@ -53,13 +53,20 @@ layout(location = 0) in vec3 a_position;
 layout(location = 1) in vec2 a_uv;
 layout(location = 2) in vec2 a_light;
 uniform mat4 u_view_projection;
+// Where the camera is, so the distance from the eye can be measured.
+uniform vec3 u_camera;
+// The distance at which the haze starts, and the distance at which it
+// has taken over.
+uniform vec2 u_fog;
 out vec2 v_uv;
 out float v_light;
 out float v_shade;
+out float v_fog;
 void main() {
     v_uv = a_uv;
     v_light = a_light.x;
     v_shade = a_light.y;
+    v_fog = smoothstep(u_fog.x, u_fog.y, distance(a_position, u_camera));
     gl_Position = u_view_projection * vec4(a_position, 1.0);
 }
 "#;
@@ -69,7 +76,11 @@ precision mediump float;
 in vec2 v_uv;
 in float v_light;
 in float v_shade;
+// How much of the sky colour this fragment has taken on.
+in float v_fog;
 uniform sampler2D u_atlas;
+// The sky, which is also the colour the far country washes toward.
+uniform vec3 u_sky;
 // The palette's violet shadow, #4a3357.
 uniform vec3 u_violet;
 // A debug view, so that "the screen is black" can be narrowed down
@@ -87,13 +98,20 @@ void main() {
     } else if (u_debug == 3) {
         // The texture coordinates on their own.
         out_color = vec4(v_uv, 0.0, 1.0);
+    } else if (u_debug == 4) {
+        // The haze on its own: is the distance arriving?
+        out_color = vec4(vec3(v_fog), 1.0);
     } else {
         // The sun is warm; the shade is violet. The mesher has already
         // decided how much light reaches each corner and whether the
         // sun reaches it — this is the palette's part of the job.
         vec3 sunlit = texel.rgb * v_light;
         vec3 in_shade = mix(texel.rgb, u_violet, 0.65) * v_light;
-        out_color = vec4(mix(sunlit, in_shade, v_shade), 1.0);
+        vec3 colour = mix(sunlit, in_shade, v_shade);
+        // Atmospheric perspective: the far country washes toward the
+        // sky, so the distance reads as distance and not as a wall
+        // with a picture on it.
+        out_color = vec4(mix(colour, u_sky, v_fog), 1.0);
     }
 }
 "#;
@@ -123,6 +141,9 @@ pub struct WebGl2Renderer {
     uniform_atlas: WebGlUniformLocation,
     uniform_debug: WebGlUniformLocation,
     uniform_violet: WebGlUniformLocation,
+    uniform_sky: WebGlUniformLocation,
+    uniform_camera: WebGlUniformLocation,
+    uniform_fog: WebGlUniformLocation,
     texture: WebGlTexture,
     manifest: AtlasManifest,
     width: u32,
@@ -131,6 +152,9 @@ pub struct WebGl2Renderer {
     chunks: Vec<ChunkGpu>,
     /// Which view to draw. 0 is the game; the rest are diagnostics.
     debug: i32,
+    /// Whether the haze is applied. This is the negative control: a
+    /// switch that turns the fix off, so the fix can be proved.
+    fog: bool,
 }
 
 impl WebGl2Renderer {
@@ -164,6 +188,15 @@ impl WebGl2Renderer {
         let uniform_violet = ctx
             .get_uniform_location(&program, "u_violet")
             .ok_or_else(|| RendererError::Other("no u_violet".to_string()))?;
+        let uniform_sky = ctx
+            .get_uniform_location(&program, "u_sky")
+            .ok_or_else(|| RendererError::Other("no u_sky".to_string()))?;
+        let uniform_camera = ctx
+            .get_uniform_location(&program, "u_camera")
+            .ok_or_else(|| RendererError::Other("no u_camera".to_string()))?;
+        let uniform_fog = ctx
+            .get_uniform_location(&program, "u_fog")
+            .ok_or_else(|| RendererError::Other("no u_fog".to_string()))?;
 
         // Back faces are culled. A face's corners are wound
         // counter-clockwise seen from outside, so the default front
@@ -212,6 +245,10 @@ impl WebGl2Renderer {
             uniform_atlas,
             uniform_debug,
             uniform_violet,
+            uniform_sky,
+            uniform_camera,
+            uniform_fog,
+            fog: true,
             texture,
             manifest,
             width: 1,
@@ -255,6 +292,12 @@ impl WebGl2Renderer {
     /// Draw a diagnostic view instead of the game.
     pub fn set_debug(&mut self, view: i32) {
         self.debug = view;
+    }
+
+    /// Turn the haze off. This is the negative control: a switch that
+    /// turns the fix off, so the fix can be proved.
+    pub fn set_fog(&mut self, on: bool) {
+        self.fog = on;
     }
 
     /// Turn a chunk's mesh into vertices and upload them.
@@ -444,6 +487,23 @@ impl crate::render::Renderer for WebGl2Renderer {
             &matrix.to_cols_array(),
         );
         ctx.uniform1i(Some(&self.uniform_atlas), 0);
+        // The haze: the sky colour the far country washes toward, where
+        // the camera is, and the two distances the ramp runs between.
+        ctx.uniform3fv_with_f32_array(Some(&self.uniform_sky), &[SKY[0], SKY[1], SKY[2]]);
+        ctx.uniform3fv_with_f32_array(
+            Some(&self.uniform_camera),
+            &[
+                frame.camera.position.x,
+                frame.camera.position.y,
+                frame.camera.position.z,
+            ],
+        );
+        if self.fog {
+            ctx.uniform2fv_with_f32_array(Some(&self.uniform_fog), &[FOG_START, FOG_END]);
+        } else {
+            // Far enough away that nothing is ever hazed.
+            ctx.uniform2fv_with_f32_array(Some(&self.uniform_fog), &[1e9, 2e9]);
+        }
         ctx.uniform1i(Some(&self.uniform_debug), self.debug);
         ctx.uniform3f(Some(&self.uniform_violet), VIOLET[0], VIOLET[1], VIOLET[2]);
 

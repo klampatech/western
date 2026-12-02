@@ -15,6 +15,13 @@
 //!   every neighbour is there. A chunk is re-meshed at most once after
 //!   it first arrives.
 
+/// How many chunks around the player are wanted, in every direction.
+///
+/// The haze is tied to this: the fog's job is to hide the edge of the
+/// streamed world, so when the world streams further, the haze moves
+/// out with it and the picture stays the same.
+pub const STREAM_RADIUS: i32 = 2;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 

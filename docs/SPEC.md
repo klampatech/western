@@ -987,6 +987,39 @@ in a picture, and the headless-playtest box (still unticked) is what
 would catch that. And the haze softens the far edge rather than hiding
 it: hiding it is a question about how much world to stream.
 
+**D29 — 2026-12-01 — The server owns the player, and the first transport is the one the dev server already has.**
+The player's position is currently the client's alone: the client
+simulates it and the server has never heard of it, so the "the client
+holds no authoritative state" check stays **unticked** — ticking it on
+a technicality would be a lie. The next slice makes the server the
+owner. Two decisions follow.
+First, **the authority model is settled before the transport is
+chosen**. What matters architecturally is *who owns the position* and
+*how the client corrects its own prediction*, and neither depends on
+the wire format. The server runs the same `western-sim` player the
+client runs — the same crate, the same code, which is the reason
+Rapier was chosen over an engine that only works on one side — the
+client says what it wants to do, the server answers with where the
+player actually is, and the client **reconciles toward the server's
+answer** instead of trusting its own guess.
+Second, **the first transport is HTTP; WebTransport is the shipped
+build's transport, not this milestone's.** The stack says WebTransport
+and the stack stands — but WebTransport needs a **secure context**, and
+the dev server is plain HTTP over Tailscale, so using it now means
+standing up TLS (a certificate, a hostname) before any game code can
+move a player. That is infrastructure in front of a decision that is
+not the interesting one. Over HTTP the same authority model is
+provable today, and the later swap touches the transport and not the
+model: the messages, the ownership and the reconciliation are the same
+either way.
+Rejected: WebTransport on the dev server now (a TLS project in front
+of the first multiplayer step); "the client tells the server where it
+is" (that is client authority wearing a server's coat — the server
+would trust the very thing it is supposed to own); moving the player's
+simulation into the client crate to keep the wasm small (the client
+would then run different physics from the server, which is the bug the
+shared crate exists to prevent).
+
 **D20 — 2026-12-01 — The terrain is proved by a headless render, and its
 colours are measured rather than judged.**
 `asset-gen render-terrain` renders a 44×44-column region isometrically in

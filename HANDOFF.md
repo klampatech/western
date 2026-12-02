@@ -25,7 +25,7 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 streams to the horizon, the player has a body, and the far edge of the
 world dissolves into the sky.**
 **Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
-**Canonical spec:** `docs/SPEC.md` (**D23–D28** added)
+**Canonical spec:** `docs/SPEC.md` (**D23–D29** added)
 
 ### Merged on 2026-12-01
 
@@ -40,15 +40,18 @@ by the app) and the agent merged them in stack order, each merged tree
 verified byte-identical to the tree that was approved.
 **Code written:** five crates, **121 passing tests**, `cargo fmt` and
 `clippy -D warnings` clean, the client builds to wasm, and **a browser
-window shows the mesa country with the camera in it — and the country
-keeps going to the horizon in every direction.**
+window shows the mesa country with the camera in it — the country
+keeps going to the horizon in every direction, a player walks on it,
+and the far edge of the world dissolves into the sky.**
 
 ### What exists now
 
 - `crates/western-client` — the browser client. A **greedy mesher** with
   ambient occlusion and per-corner cast shadows, a **WebGL2 renderer**
-  behind the `Renderer` trait, a **camera** (WASD + mouse look), and a
-  `ClientWorld` that builds from what the server sent.
+  behind the `Renderer` trait, a **camera** (mouse look), a **player**
+  that walks on the terrain (**D27**), and a `ClientWorld` that builds
+  from what the server sent. The **haze** lives in the renderer
+  (**D28**).
 - `crates/western-server` — the dev server (`--serve`). It generates the
   terrain with the real generator, encodes it with the real wire format,
   and serves the wasm, the glue, the atlas, the block table, the chunk and
@@ -156,15 +159,43 @@ Scope: the server runs the same `western-sim` player the client runs
 (same crate, same code — the reason Rapier was chosen); the server
 publishes the authoritative position; the client predicts and corrects.
 
-**The transport question is open and it is a real decision.** The stack
-says WebTransport for the netcode, and the dev server today is HTTP
-(the chunk fetches). Two honest options: (a) add WebTransport to the
-server now and ship the player state over it, or (b) prove the
-architecture over the HTTP the server already has, and treat WebTransport
-as the transport's later swap. (b) is smaller and proves the same
-architecture; (a) is what the stack says. **Decide it before writing the
-code, and record it in the spec** — this is the kind of decision that
-gets made by accident if nobody makes it on purpose.
+**The transport question is decided — D29.** The stack says WebTransport
+and the stack stands, but WebTransport needs a **secure context** and
+the dev server is plain HTTP over Tailscale. So the authority model is
+proved over HTTP first, and the transport swaps to WebTransport when
+the game is served over TLS. The swap touches the transport and not the
+model: the messages, the ownership and the reconciliation are the same
+either way. Do not re-open this.
+
+**What "the server owns the player" means here, concretely:**
+- The server runs the **same `western-sim` player** the client runs —
+  the same crate, compiled native and wasm. The client's copy is a
+  prediction with nothing to reconcile against, and that is the gap.
+- The client sends what it wants to do; the server answers with where
+  the player actually is; the client **reconciles toward the server's
+  answer** instead of trusting its own guess.
+- The client keeps predicting locally (the input must feel instant) —
+  the server's answer corrects the prediction, it does not replace it.
+- Done means the spec's **"the client holds no authoritative state"**
+  check can be ticked honestly, and a second client sees the same
+  player.
+
+### How to pick this up
+
+1. `git checkout main && git pull` — `main` is `da9e14c` (PR #9
+   merged). PR #10 (the handoff itself) is open and unmerged, so
+   `main`'s copy of this file is one commit behind.
+2. `bash tools/build-client.sh`, then
+   `cargo run -p western-server -- --serve --addr 0.0.0.0:8099`.
+   The dev server re-reads client files per request and caches the
+   world, so a client rebuild needs no restart.
+3. **Hash the served wasm against the file on disk** before trusting
+   any capture. A stale served build looks exactly like a current one,
+   and it has silently invalidated two before/after comparisons in this
+   project already.
+4. The world's edge is 48 blocks from the camera at the spawn; the
+   haze covers it and is derived from the streaming radius. If the
+   radius changes, the haze follows it and a test says so.
 
 ### Still open
 
@@ -185,9 +216,12 @@ gets made by accident if nobody makes it on purpose.
 ### Blockers / waiting on
 
 - **Kyle: choose the art direction** (one decision, unblocks the asset
-  pipeline's shape). Nothing else is blocked.
-- **The transport decision above** — mine to make and record, not
-  Kyle's.
+  pipeline's shape). Recommendation on the table: *strata canyon town*.
+  Not chased.
+- **Kyle: approve PR #10** (the handoff and D29, docs only). It
+  carries the spec's transport decision, so it needs his tap before
+  `main` has it.
+- Nothing else is blocked.
 
 ---
 

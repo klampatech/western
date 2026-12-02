@@ -19,12 +19,25 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 
 ---
 
-## ⚠️ CURRENT STATE — 2026-12-01 (after PR #7, the streamed world)
+## ⚠️ CURRENT STATE — 2026-12-01 (after PRs #7, #8, #9 — all merged)
 
-**Phase:** 0 — proof. **A human can now run the world, and the world is
-bigger than one chunk.**
+**Phase:** 0 — proof. **A human can now walk in the world: the country
+streams to the horizon, the player has a body, and the far edge of the
+world dissolves into the sky.**
 **Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
-**Canonical spec:** `docs/SPEC.md` (**D23–D26** added)
+**Canonical spec:** `docs/SPEC.md` (**D23–D28** added)
+
+### Merged on 2026-12-01
+
+| PR | What | Merge commit |
+|---|---|---|
+| #7 | The world streams — more than one chunk, and no seam | `656044f` |
+| #8 | The player has a body, and the camera is its eyes | `3482e05` |
+| #9 | The far country washes toward the sky | `da9e14c` |
+
+Kyle approved all three by tapping Approve (empty-body reviews, authored
+by the app) and the agent merged them in stack order, each merged tree
+verified byte-identical to the tree that was approved.
 **Code written:** five crates, **121 passing tests**, `cargo fmt` and
 `clippy -D warnings` clean, the client builds to wasm, and **a browser
 window shows the mesa country with the camera in it — and the country
@@ -129,33 +142,52 @@ canyon red `#b5502b`.
 
 ### The ONE next task
 
-> **Make the world bigger than one chunk — the client fetches the chunks
-> around the camera.**
+> **The server owns the player — and the client reconciles against it.**
 
-Everything else is downstream of this. A player with collision would fall
-off the edge of a 16-block world; the town does not fit in 16 blocks; and
-the vista (the fog the art direction asks for) only exists once there is
-something to see into the distance. The server already generates real
-terrain, so this is the wire format earning its keep: the client asks for
-the chunks around it, meshes them, and the world grows.
+Right now the player is a prediction with nothing to reconcile against:
+the client simulates it, the server has never heard of it, and the
+spec's "the client holds no authoritative state" check is **unticked**
+because ticking it on a technicality would be a lie. Everything else in
+the multiplayer path is downstream of this, and it is the last thing
+standing between "a world you can walk in" and "a world other people
+can be in".
 
-Scope: the server serves a neighbourhood of chunks; the client requests
-them by camera position, meshes them, and unloads what it walks away from;
-the horizon stops being a cliff edge.
+Scope: the server runs the same `western-sim` player the client runs
+(same crate, same code — the reason Rapier was chosen); the server
+publishes the authoritative position; the client predicts and corrects.
+
+**The transport question is open and it is a real decision.** The stack
+says WebTransport for the netcode, and the dev server today is HTTP
+(the chunk fetches). Two honest options: (a) add WebTransport to the
+server now and ship the player state over it, or (b) prove the
+architecture over the HTTP the server already has, and treat WebTransport
+as the transport's later swap. (b) is smaller and proves the same
+architecture; (a) is what the stack says. **Decide it before writing the
+code, and record it in the spec** — this is the kind of decision that
+gets made by accident if nobody makes it on purpose.
 
 ### Still open
 
-- **The sky and the fog** — the art direction's open question. The client
-  has a flat teal sky. A vista needs the fog.
+- **The sky** — the haze is done (**D28**); the sky *behind* the world is
+  still a flat teal. A gradient, a sun, a horizon band: none blocked,
+  none next.
+- **The art direction** — the direction has to be chosen from the
+  concept art before content production, because the direction changes
+  the asset pipeline and the pipeline is expensive to build twice.
+  **Waiting on Kyle.** Recommendation on the table: *strata canyon town*.
 - **The character** — the open question, and where Blender/MCP becomes
-  necessary (**D21**).
+  necessary (**D21**). The renders proved a negative prompt cannot fix
+  a square-headed minifig; this needs a three-way prototype.
 - **Props** — proposed as box models, not built.
 - **WebGPU** — the second backend behind the `Renderer` trait (**D23**).
   Not a game milestone; a technical parity one.
 
 ### Blockers / waiting on
 
-- **Kyle: review PR #6.** Nothing else is blocked.
+- **Kyle: choose the art direction** (one decision, unblocks the asset
+  pipeline's shape). Nothing else is blocked.
+- **The transport decision above** — mine to make and record, not
+  Kyle's.
 
 ---
 

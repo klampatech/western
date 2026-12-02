@@ -470,7 +470,8 @@ A second *player*, session management, chat and social are later. The
       (**D27** — the player is a body and the camera is its eyes: the
       player walks, sprints, jumps, lands, and stops at the foot of a
       step. *The server does not own the player yet: this is a
-      prediction with nothing to reconcile against.*)
+      prediction with nothing to reconcile against, which is why the
+      architecture check below stays unticked.*)
 - [ ] Break and place blocks
 - [ ] Reload the page — the world is **still there** (server-side persistence)
 - [ ] A **western town** generates and *reads as a western town*: a street

@@ -167,6 +167,14 @@ impl WebGl2Renderer {
         ctx.enable(web_sys::WebGl2RenderingContext::CULL_FACE);
         ctx.cull_face(web_sys::WebGl2RenderingContext::BACK);
 
+        // The depth test decides which face is in FRONT. Without it the
+        // faces are painted in the order the mesher emitted them, and
+        // the last one emitted wins — which is how you end up seeing
+        // through the mesa from one side and not from another.
+        ctx.enable(web_sys::WebGl2RenderingContext::DEPTH_TEST);
+        ctx.depth_func(web_sys::WebGl2RenderingContext::LESS);
+        ctx.depth_mask(true);
+
         ctx.bind_vertex_array(Some(&vao));
         ctx.bind_buffer(
             web_sys::WebGl2RenderingContext::ARRAY_BUFFER,
@@ -361,7 +369,13 @@ impl crate::render::Renderer for WebGl2Renderer {
         let ctx = &self.ctx;
         ctx.viewport(0, 0, self.width as i32, self.height as i32);
         ctx.clear_color(SKY[0], SKY[1], SKY[2], SKY[3]);
-        ctx.clear(web_sys::WebGl2RenderingContext::COLOR_BUFFER_BIT);
+        // The depth buffer has to be cleared with the colour, or the
+        // depth left over from the last frame rejects this frame's
+        // faces and the world goes black or vanishes in patches.
+        ctx.clear(
+            web_sys::WebGl2RenderingContext::COLOR_BUFFER_BIT
+                | web_sys::WebGl2RenderingContext::DEPTH_BUFFER_BIT,
+        );
 
         ctx.use_program(Some(&self.program));
         ctx.bind_vertex_array(Some(&self.vao));

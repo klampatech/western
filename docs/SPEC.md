@@ -1038,60 +1038,6 @@ in a picture, and the headless-playtest box (still unticked) is what
 would catch that. And the haze softens the far edge rather than hiding
 it: hiding it is a question about how much world to stream.
 
-**D31 — 2026-12-02 — The art direction is chosen, and so is the shape of the town.**
-Kyle chose the direction on 2026-12-02: **reading 09, *strata canyon town***
-— red sandstone strata, wooden frontier architecture, one warm low sun,
-violet shadows — with the **five-rule rulebook** as the contract rather than
-as a mood board, and the **irrigated valley** in the first slice. The renders
-that chose it are exploration renders, not production art, and the rulebook
-says so: the palette hexes were *supplied in the prompts*, the model largely
-followed them, and whatever wins gets rebuilt from the rulebook rather than
-upscaled from a PNG. The atlas is procedural today — which satisfies "never
-pixel art, always weathered, tiles seamlessly", and the CI checks enforce it —
-and a hand-painted atlas is a later **swap**, because the manifest is the
-contract between the pipeline and the game.
-
-The **valley goes in the first slice** because green is a *mechanic* here,
-not a colour: green means water means life means you found the valley, and it
-is the cheapest proof of the palette-as-language idea the rulebook claims. It
-is also where a town makes sense, so one biome test tests the town too.
-
-The **town plan is decided**, and it is decided against the spec's own
-failure condition — "if the town generator produces noise rather than a
-town, Phase 0 has failed regardless of what else works":
-
-1. **Hand-author one town before writing any generator.** A generator whose
-   output you do not know cannot be debugged, and "noise instead of a town"
-   is the named failure mode. So: the templates become data, one town is
-   assembled *by hand* — a street, its plots, hitching posts, a water tower,
-   a telegraph line — it is looked at in the browser and fixed, and only then
-   does the thing that varies it get written.
-2. **The blueprint format is boxes at more than one scale, not a voxel
-   bitmap.** A bitmap cannot express a quarter-block window frame, and the
-   scale-hierarchy rule needs one. This implies an engine capability that
-   does not exist yet: a chunk is one block per cell and the mesher emits one
-   quad per face. So a chunk grows a **second channel — a list of detail
-   boxes** (position, size, material, rotation) that the mesher turns into
-   extra quads. It is additive: the run-length-encoded voxel payload is
-   untouched, and the wire format gains a section. This is also where props
-   live — lantern, barrel, hitching post, water tower — so one code path
-   draws a town and a dropped barrel.
-3. **Wear is a generation step, not a texture.** Rule 5 wants everything
-   weathered, and no texture can give you a missing plank or a patched roof.
-   The generator stamps it per building, from the same seeded RNG, so it
-   stays reproducible.
-4. **The frontier street is the first town type.** The mine headframe, the
-   ore claims and the rail spur are Phase 1, and building them first would
-   split the layout grammar in half before it has ever produced a town.
-
-Rejected: writing the generator first and iterating on its output (the
-failure mode the spec names); a voxel-bitmap template format (it cannot
-express the scale hierarchy, and it cannot be edited at the window frame);
-putting sub-voxel geometry *into* the voxel grid (it would break the chunk
-wire format and the mesher for no gain, when detail boxes ride alongside
-instead); deferring the valley to Phase 3 (it is the cheapest proof of the
-palette-as-language idea, and it is where a town belongs); a hand-painted
-atlas before the town (the atlas is a swap, and the town is the risk).
 **D34 — 2026-12-02 — The arch was a wall, because the ground was a column.**
 Kyle built an arch, walked into it, and found that the space under the
 lintel had collision. That was D33's simplification taken to its limit
@@ -1244,6 +1190,61 @@ of who is watching what, and the revision answers the same question for
 free); putting the revision inside the chunk payload (a second thing to
 keep in step, for no gain); letting a solid block be silently replaced
 (a way to erase a wall without breaking it).
+
+**D31 — 2026-12-02 — The art direction is chosen, and so is the shape of the town.**
+Kyle chose the direction on 2026-12-02: **reading 09, *strata canyon town***
+— red sandstone strata, wooden frontier architecture, one warm low sun,
+violet shadows — with the **five-rule rulebook** as the contract rather than
+as a mood board, and the **irrigated valley** in the first slice. The renders
+that chose it are exploration renders, not production art, and the rulebook
+says so: the palette hexes were *supplied in the prompts*, the model largely
+followed them, and whatever wins gets rebuilt from the rulebook rather than
+upscaled from a PNG. The atlas is procedural today — which satisfies "never
+pixel art, always weathered, tiles seamlessly", and the CI checks enforce it —
+and a hand-painted atlas is a later **swap**, because the manifest is the
+contract between the pipeline and the game.
+
+The **valley goes in the first slice** because green is a *mechanic* here,
+not a colour: green means water means life means you found the valley, and it
+is the cheapest proof of the palette-as-language idea the rulebook claims. It
+is also where a town makes sense, so one biome test tests the town too.
+
+The **town plan is decided**, and it is decided against the spec's own
+failure condition — "if the town generator produces noise rather than a
+town, Phase 0 has failed regardless of what else works":
+
+1. **Hand-author one town before writing any generator.** A generator whose
+   output you do not know cannot be debugged, and "noise instead of a town"
+   is the named failure mode. So: the templates become data, one town is
+   assembled *by hand* — a street, its plots, hitching posts, a water tower,
+   a telegraph line — it is looked at in the browser and fixed, and only then
+   does the thing that varies it get written.
+2. **The blueprint format is boxes at more than one scale, not a voxel
+   bitmap.** A bitmap cannot express a quarter-block window frame, and the
+   scale-hierarchy rule needs one. This implies an engine capability that
+   does not exist yet: a chunk is one block per cell and the mesher emits one
+   quad per face. So a chunk grows a **second channel — a list of detail
+   boxes** (position, size, material, rotation) that the mesher turns into
+   extra quads. It is additive: the run-length-encoded voxel payload is
+   untouched, and the wire format gains a section. This is also where props
+   live — lantern, barrel, hitching post, water tower — so one code path
+   draws a town and a dropped barrel.
+3. **Wear is a generation step, not a texture.** Rule 5 wants everything
+   weathered, and no texture can give you a missing plank or a patched roof.
+   The generator stamps it per building, from the same seeded RNG, so it
+   stays reproducible.
+4. **The frontier street is the first town type.** The mine headframe, the
+   ore claims and the rail spur are Phase 1, and building them first would
+   split the layout grammar in half before it has ever produced a town.
+
+Rejected: writing the generator first and iterating on its output (the
+failure mode the spec names); a voxel-bitmap template format (it cannot
+express the scale hierarchy, and it cannot be edited at the window frame);
+putting sub-voxel geometry *into* the voxel grid (it would break the chunk
+wire format and the mesher for no gain, when detail boxes ride alongside
+instead); deferring the valley to Phase 3 (it is the cheapest proof of the
+palette-as-language idea, and it is where a town belongs); a hand-painted
+atlas before the town (the atlas is a swap, and the town is the risk).
 
 **D30 — 2026-12-02 — The server owns the player, the client predicts and reconciles, and the proof is a server that lies.**
 **D29** settled the shape of the answer; this is the answer, built and

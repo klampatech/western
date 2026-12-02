@@ -208,7 +208,6 @@ format change, so do them together.
 - **Nothing is blocked.** Kyle approved all four; the art direction was
   the last thing waiting on him, and it is settled.
 
---->
 ---
 
 ## ⚠️ SUPERSEDED — 2026-12-01 (after PRs #7, #8, #9 — all merged)

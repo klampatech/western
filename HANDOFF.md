@@ -121,6 +121,15 @@ proof that a second client sees it.
 **Do not** start persistence, the town, the horse, the NPC, or
 WebTransport. One task.
 
+**What D31 settled for the road after this one** (so the next session does
+not re-decide it): the art direction is **09, *strata canyon town***, the
+**irrigated valley** is in the first slice, and the town is built by
+**hand-authoring one town first** — the blueprints are **boxes at more than
+one scale**, so a chunk grows a **second channel of detail boxes**, wear is
+stamped by the generator, and the **frontier street** is the first town
+type. The detail-box channel and the block-edit channel are the same wire
+format change, so do them together.
+
 ### How to pick this up
 
 1. `git checkout main && git pull` — `main` is `ba58687` (PR #10
@@ -144,15 +153,24 @@ WebTransport. One task.
    `?others=0` (the client does not draw the other players),
    `?cam=x,y,z&look=x,y,z` (the camera anywhere), `?debug=1|2|3`.
 
+### Settled since the last handoff
+
+- **The art direction — CHOSEN (D31).** Kyle picked **09, *strata canyon
+  town*** on 2026-12-02, with the five-rule rulebook as the contract. The
+  Phase 0 art-direction box is ticked. The renders are saved and tracked in
+  git: `concept-art/concepts/*.png` are the nine at 1280×720,
+  `concept-art/_shortlist.png` is a Discord-sized three-up (1156×1280),
+  `concept-art/_contact-sheet-chat.png` is all nine, and
+  `docs/ART-DIRECTION.md` is the write-up. *Show Kyle the sheets rather
+  than describing them:* on 2026-12-02 he asked where the images were,
+  because they had been generated, committed, and then left sitting on his
+  disk without ever being posted.
+
 ### Still open
 
 - **The sky** — the haze is done (**D28**); the sky *behind* the world is
   still a flat teal. A gradient, a sun, a horizon band: none blocked,
   none next.
-- **The art direction** — the direction has to be chosen from the
-  concept art before content production, because the direction changes
-  the asset pipeline and the pipeline is expensive to build twice.
-  **Waiting on Kyle.** Recommendation on the table: *strata canyon town*.
 - **The character** — the open question, and where Blender/MCP becomes
   necessary (**D21**). The renders proved a negative prompt cannot fix
   a square-headed minifig; this needs a three-way prototype.
@@ -162,12 +180,12 @@ WebTransport. One task.
 
 ### Blockers / waiting on
 
-- **Kyle: choose the art direction** (one decision, unblocks the asset
-  pipeline's shape). Recommendation on the table: *strata canyon town*.
-  Not chased.
-- **Kyle: approve PR #12** (the server authority). It carries the spec
-  decision **D30**, so it needs his tap before `main` has it.
-- Nothing else is blocked.
+- **Kyle: approve PR #13** (the diagnostic switches, tested) and PR #14
+  (the art direction is chosen — D31, docs only).
+- **PR #12 is merged** — the server authority, with spec decision
+  **D30**.
+- **Nothing else is blocked.** The art direction was the last thing
+  waiting on Kyle, and it is settled.
 
 ---
 

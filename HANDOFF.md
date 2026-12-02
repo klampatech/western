@@ -19,7 +19,7 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 
 ---
 
-## ⚠️ CURRENT STATE — 2026-12-02 (after PR #12 — server authority)
+## ⚠️ CURRENT STATE — 2026-12-02 (after PR #12, merged — server authority)
 
 **Phase:** 0 — proof. **The server owns the player now, and the client
 reconciles against it.** The spec's "the client holds no authoritative
@@ -28,7 +28,7 @@ sees the first one's player.
 **Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
 **Canonical spec:** `docs/SPEC.md` (**D30** added; §7 and §8 updated)
 
-### What landed (PR #12, branch `feature/server-authority`)
+### What landed (PR #12 — **merged** into `main` as `e428af7`)
 
 - **The server owns the player.** `crates/western-server/src/player.rs`
   is new: a `PlayerSession` per client, owning a `western-sim` player,
@@ -100,6 +100,17 @@ sees the first one's player.
 - **WebTransport** — not started. **Persistence across a reload** — not
   started. **Town, horse, NPC, headless CI playtest** — not started.
 
+### Playtest status
+
+**A human can open two browser tabs and watch one player move in the
+other.** The player is a body, the world is bigger than one chunk, and
+the *server* owns the body — the client predicts and is corrected. That
+is three of the Phase 0 boxes and both architecture checks, with the
+"same edits" half of one still to do.
+
+The picture was judged by looking at it and measured: the other player's
+body is 571 pixels of one frame, and the ground behind it is untouched.
+
 ### The ONE next task
 
 > **Break and place blocks — with the server owning the edits.**
@@ -132,9 +143,9 @@ format change, so do them together.
 
 ### How to pick this up
 
-1. `git checkout main && git pull` — `main` is `ba58687` (PR #10
-   merged). This file is current on the branch `feature/server-authority`
-   (PR #12); after that merges it is on `main` too.
+1. `git checkout main && git pull` — `main` is `e428af7` (PR #12
+   merged). PR #13 (the diagnostic switches, tested) is open on
+   `feature/diagnostic-switch-tests`.
 2. `bash tools/build-client.sh`, then
    `cargo run -p western-server -- --serve --addr 0.0.0.0:8099`.
    The dev server re-reads client files per request and caches the
@@ -180,13 +191,21 @@ format change, so do them together.
 
 ### Blockers / waiting on
 
-- **Kyle: approve PR #13** (the diagnostic switches, tested) and PR #14
-  (the art direction is chosen — D31, docs only).
+- **Kyle: approve PR #14** (the art direction is chosen — D31, docs
+  only). PR #13 is merged.
 - **PR #12 is merged** — the server authority, with spec decision
   **D30**.
 - **Nothing else is blocked.** The art direction was the last thing
   waiting on Kyle, and it is settled.
-
+- **Kyle: choose the art direction** (one decision, unblocks the asset
+  pipeline's shape). Recommendation on the table: *strata canyon town*.
+  Not chased.
+- **Kyle: approve PR #13** (the diagnostic switches, tested — a small
+  hardening of PR #12's proof surfaces, no game behaviour change).
+- **PR #12 is merged** — the server authority, with spec decision
+  **D30**.
+- Nothing else is blocked.
+>>
 ---
 
 ## ⚠️ SUPERSEDED — 2026-12-01 (after PRs #7, #8, #9 — all merged)

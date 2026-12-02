@@ -142,10 +142,15 @@ async fn boot() -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     log("atlas uploaded");
 
-    // The camera opens where a player would stand: on the ground, at
-    // the far corner of the chunk, looking at the tallest thing in
-    // view. Standing at the foot of the cliff shows a wall of rock; a
-    // player stands back far enough to see the country.
+    // The camera opens on the country: above the corner farthest from
+    // the tallest thing in the chunk, high enough to see over it,
+    // looking at the summit.
+    //
+    // A camera at ground level sees a wall of rock, because the world
+    // is ONE chunk: there is no "far enough" to stand back to, and the
+    // only distance that shows the country is up. When the world
+    // streams, this becomes where the player stands, and the framing
+    // question disappears.
     let summit = world.summit().unwrap_or((8, 24, 8));
     let corners = [(1, 1), (14, 1), (1, 14), (14, 14)];
     let corner = corners
@@ -158,15 +163,8 @@ async fn boot() -> Result<(), String> {
         .copied()
         .unwrap_or((1, 1));
     let standing = world.surface_height(corner.0, corner.1).unwrap_or(22);
-    let from = glam::Vec3::new(
-        corner.0 as f32 + 0.5,
-        standing as f32 + 2.0,
-        corner.1 as f32 + 0.5,
-    );
-    log(&format!(
-        "camera at {:?} looking at the summit at {:?}",
-        from, summit
-    ));
+    let eye = standing.max(summit.1 as i32) + 8;
+    let from = glam::Vec3::new(corner.0 as f32 + 0.5, eye as f32, corner.1 as f32 + 0.5);
 
     // ?cam=x,y,z&look=x,y,z puts the camera somewhere, so a view can be
     // shared and a bug can be looked at from the same place twice.
@@ -176,11 +174,24 @@ async fn boot() -> Result<(), String> {
             from,
             glam::Vec3::new(
                 summit.0 as f32 + 0.5,
-                summit.1 as f32,
+                // Six below the top, so the mesa fills the frame instead
+                // of sitting small under a lot of empty sky.
+                (summit.1 as f32).max(0.0) - 6.0,
                 summit.2 as f32 + 0.5,
             ),
         ),
     }));
+    // Log where the camera ACTUALLY is. The line used to print the
+    // default even when the URL asked for somewhere else, which made
+    // every shared link look like it had been ignored.
+    {
+        let camera = camera.borrow();
+        log(&format!(
+            "camera at {:?} looking at {:?}",
+            camera.position,
+            camera.forward()
+        ));
+    }
     let input = Rc::new(RefCell::new(Input::default()));
     wire_input(&canvas, &input);
 

@@ -183,8 +183,12 @@ either way. Do not re-open this.
 ### How to pick this up
 
 1. `git checkout main && git pull` — `main` is `da9e14c` (PR #9
-   merged). PR #10 (the handoff itself) is open and unmerged, so
-   `main`'s copy of this file is one commit behind.
+   merged). **But this file is current on the branch
+   `docs/handoff-after-the-merges` (PR #10), not on `main`** — PR #10
+   carries this handoff *and* D29, and it is open awaiting Kyle's tap.
+   So: read this file from `docs/handoff-after-the-merges` (it is
+   probably already checked out), and treat `main`'s copy as one
+   commit behind until PR #10 merges.
 2. `bash tools/build-client.sh`, then
    `cargo run -p western-server -- --serve --addr 0.0.0.0:8099`.
    The dev server re-reads client files per request and caches the

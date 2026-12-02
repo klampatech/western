@@ -126,32 +126,41 @@ jobs:
         if: steps.workspace.outputs.present == 'true'
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: cargo test
-        if: steps.workspace.outputs.present == 'true'
-        run: cargo test --workspace
-
-      # The browser client ships as wasm. If this stops building, the game
-      # stops shipping — so it is a check, not a note.
-      - name: build the wasm client
-        if: steps.workspace.outputs.present == 'true'
-        run: cargo build --target wasm32-unknown-unknown -p western-client
-
       # A browser cannot load a wasm module that talks to JavaScript
       # without the glue that wasm-bindgen generates: a client that
       # builds but has no glue is a client that cannot start, and the
       # build would still be green. The CLI and the crate must be the
       # same version, so the version comes from Cargo.lock rather than
       # from a hard-coded number that drifts.
+      #
+      # The prebuilt binary is used rather than `cargo install`, which
+      # compiles for minutes: the artefact is the same, and CI should
+      # spend its time on the game, not on compiling the glue generator.
       - name: install wasm-bindgen-cli
         if: steps.workspace.outputs.present == 'true'
         run: |
           version=$(awk '/^name = "wasm-bindgen"$/{getline; print $3; exit}' Cargo.lock | tr -d '"')
           echo "Installing wasm-bindgen-cli $version"
-          cargo install wasm-bindgen-cli --version "$version" --locked
+          url="https://github.com/rustwasm/wasm-bindgen/releases/download/${version}/wasm-bindgen-${version}-x86_64-unknown-linux-musl.tar.gz"
+          curl -sSfL "$url" | tar xz --strip-components=1 -C "$HOME/.cargo/bin" \
+            "wasm-bindgen-${version}-x86_64-unknown-linux-musl/wasm-bindgen"
+          wasm-bindgen --version
 
-      - name: the browser client's glue generates
+      # The client builds and the glue generates, in one step, because a
+      # half-built client is exactly the failure this exists to catch.
+      - name: build the browser client and its glue
         if: steps.workspace.outputs.present == 'true'
         run: bash tools/build-client.sh
+
+      # The server's own tests need the client's bytes: they assert that
+      # the server can assemble the world, the atlas and the client into
+      # what it actually serves. So the client is built FIRST — otherwise
+      # the tests pass locally, where the build artefacts happen to
+      # exist, and fail in CI, where they do not. A test that only
+      # passes on the machine that ran the build is not a test.
+      - name: cargo test
+        if: steps.workspace.outputs.present == 'true'
+        run: cargo test --workspace
 
       # The client predicts the local player with the *same* physics the
       # server runs, so the physics engine has to exist on both sides. This

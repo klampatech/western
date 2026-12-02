@@ -445,6 +445,58 @@ mod tests {
         assert_eq!(player.ground_height(1, 1), Some(21.0));
     }
 
+    /// The air under a block that was placed is **air**.
+    ///
+    /// The ground used to be a solid column from the bottom of the
+    /// world to the top of the column: so a block placed over a hole
+    /// made the whole column solid, and an arch was a wall. The ground
+    /// is a stack of **runs** now, so the air under a floating block is
+    /// air, and a player can walk into it.
+    #[test]
+    fn the_air_under_a_placed_block_is_air() {
+        use western_world::chunk::ChunkPos;
+
+        // A chunk with the ground at 21, a hole dug out under the
+        // column at (9, 8), and a block floating over the hole.
+        let mut blocks = vec![0u16; 16 * 128 * 16];
+        for y in 0..=20 {
+            for z in 0..16 {
+                for x in 0..16 {
+                    blocks[y * 16 * 16 + z * 16 + x] = 1;
+                }
+            }
+        }
+        for y in 21..25 {
+            blocks[y * 16 * 16 + 8 * 16 + 9] = 0;
+        }
+        blocks[25 * 16 * 16 + 8 * 16 + 9] = 1;
+        let arch = western_world::chunk::Chunk::from_flat(ChunkPos::new(0, 0), &blocks);
+
+        let mut player = LocalPlayer::at([8.4, 21.0, 8.5]);
+        player.on_chunk(ChunkPos::new(0, 0), &arch);
+
+        // The player walks into the hole beside the floating block.
+        // Under the old model — one solid column to the top of the
+        // highest block — the block made the whole column solid, and
+        // the player walked into a wall.
+        let mut input = Input::default();
+        input.keys.forward = true;
+        let camera = Camera::looking_at(
+            glam::Vec3::new(8.4, 21.0, 8.5),
+            glam::Vec3::new(9.4, 21.0, 8.5),
+        );
+        for _ in 0..120 {
+            player.update(&input, &camera, 1.0 / 60.0);
+        }
+
+        let feet = player.position();
+        assert!(
+            feet[0] > 9.6,
+            "the player should have walked under the block, but it is at x={}",
+            feet[0]
+        );
+    }
+
     /// The negative control: a chunk that did not change leaves the
     /// ground alone, and the ground is not put in twice.
     #[test]

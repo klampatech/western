@@ -1028,6 +1028,36 @@ in a picture, and the headless-playtest box (still unticked) is what
 would catch that. And the haze softens the far edge rather than hiding
 it: hiding it is a question about how much world to stream.
 
+**D34 — 2026-12-02 — The arch was a wall, because the ground was a column.**
+Kyle built an arch, walked into it, and found that the space under the
+lintel had collision. That was D33's simplification taken to its limit
+and found wanting: the ground was **one solid cuboid per column**, from
+the bottom of the world to the top of the column — so a block above a
+hole made the whole column solid, and an arch was a wall.
+
+An arch is not a decoration. It is a doorway, a porch, a mine entrance,
+a roof over a room — and a game about building needs the air to be
+**air**.
+
+**The ground is a stack of runs now.** A column is not one solid thing;
+it is a stack of solid **runs** with air in between: the ground's run,
+the leg of the arch's run, the lintel its own run. Each run is one
+collider, so the cost is unchanged — **one collider a column** for flat
+ground, and one more for the lintel. (Pinned by a test, because the
+whole point of the simplification was that it was cheap.)
+
+What it changes: air is air; a block that floats is a **platform** you
+can stand on; a hole dug into a column is a hole you can fall into; a
+doorway is a doorway. What it does not change: the ground still reaches
+the bottom of the world, so a player who mines it out stands on the
+world floor rather than falling out of the world.
+
+Verified: a sim test walks a player **under** an arch — with the old
+column model it stops at x=7.7, against the wall; the client's test
+does the same through the client's own path; the collider count is
+pinned; and in the browser a player walked straight through a floating
+block's column, from z=12 to z=1 with x unchanged.
+
 **D33 — 2026-12-02 — The collision was a lie, and the freeze was a debug build.**
 Kyle played the edits on the dev server and found two things: a freeze
 after a block was placed or broken, and blocks that **another** client
@@ -1300,6 +1330,22 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-02 — The arch was a wall: the ground is a stack of runs now (D34).**
+- **Found by building one.** Kyle built an arch and walked into it: the
+  air under the lintel had collision.
+- **The cause was D33's simplification**: one solid cubider per column,
+  from the bottom of the world to the top — so a block above a hole made
+  the whole column solid.
+- **The ground is a stack of solid runs now**, with air in between. One
+  collider per run, so the cost is unchanged — one a column for flat
+  ground, one more for a lintel (pinned by a test).
+- **Air is air**: a doorway is a doorway, a floating block is a
+  platform, a hole dug into a column is a hole you can fall into.
+- **Verified**: the sim test walks a player under an arch (with the old
+  model it stops at the wall), the client's test does the same through
+  the client's path, and in the browser a player walked straight through
+  a floating block's column — z=12 to z=1, x unchanged.
 
 **2026-12-02 — The collision was a lie, and the freeze was a debug build (D33).**
 - **Found by playing it.** Kyle tested the edits on the Tailscale dev

@@ -26,7 +26,8 @@ and the client reconciles against it.** The spec's "the client holds no
 authoritative state" architecture check is **ticked, honestly**, and a
 second browser sees the first player's body **and the first player's
 edits** — with the same collision, because the ground lives in one
-place that both use.
+place that both use. The ground is a **stack of solid runs** per column,
+not one solid column: air is air, so an arch is an arch.
 **Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
 **Dev server:** `http://100.95.111.112:8099/` — the server serves the
 **release** client by default (`--client-profile debug` for the slow

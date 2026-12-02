@@ -80,10 +80,27 @@ pub fn serve(options: Options) -> Result<(), Box<dyn Error + Send + Sync>> {
         let url = request.url().to_string();
         let path = url.split('?').next().unwrap_or("/").to_string();
 
+        // The CLIENT's own files are re-read on every request. They
+        // change every time the client is rebuilt, and a dev server
+        // that serves the build it read at startup lets you sit and
+        // debug a bug you already fixed — which is a whole wasted
+        // afternoon, because everything looks plausible.
+        //
+        // The world is not re-read: the terrain does not change while
+        // the server runs, and generating it is the expensive part.
         let (data, content_type) = match path.as_str() {
-            "/" | "/index.html" => (assets.index.clone(), "text/html; charset=utf-8"),
-            "/western_client.js" => (assets.glue.clone(), "text/javascript; charset=utf-8"),
-            "/western_client_bg.wasm" => (assets.wasm.clone(), "application/wasm"),
+            "/" | "/index.html" => (
+                read_fresh(&options.index_path, &assets.index),
+                "text/html; charset=utf-8",
+            ),
+            "/western_client.js" => (
+                read_fresh(&options.glue_path, &assets.glue),
+                "text/javascript; charset=utf-8",
+            ),
+            "/western_client_bg.wasm" => (
+                read_fresh(&options.wasm_path, &assets.wasm),
+                "application/wasm",
+            ),
             "/atlas.json" => (assets.manifest_json.clone(), "application/json"),
             "/atlas.rgba" => (assets.atlas_rgba.clone(), "application/octet-stream"),
             "/world.json" => (assets.world_json.clone(), "application/json"),
@@ -108,6 +125,14 @@ pub fn serve(options: Options) -> Result<(), Box<dyn Error + Send + Sync>> {
         let _ = request.respond(response);
     }
     Ok(())
+}
+
+/// Read a file fresh, falling back to the copy read at startup.
+///
+/// The fallback matters: a client that was built and then deleted
+/// should still serve the last good build rather than 500.
+fn read_fresh(path: &Path, fallback: &[u8]) -> Vec<u8> {
+    std::fs::read(path).unwrap_or_else(|_| fallback.to_vec())
 }
 
 /// Read everything the server needs and generate the world.
@@ -249,6 +274,31 @@ mod tests {
         let wire = western_core::protocol::ChunkWire::decode(&assets.chunk).unwrap();
         let flat = western_core::protocol::chunk_to_flat(&wire).unwrap();
         assert_eq!(flat.len(), 16 * 128 * 16);
+    }
+
+    #[test]
+    fn a_rebuilt_client_is_served_without_restarting_the_server() {
+        // The trap this closes: the server used to read the client at
+        // startup, so a rebuilt client was not served until the server
+        // was restarted — and the browser showed the previous build
+        // while the page looked perfectly plausible.
+        let dir = std::env::temp_dir().join(format!("western-fresh-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("client.js");
+
+        std::fs::write(&file, b"the first build").unwrap();
+        assert_eq!(read_fresh(&file, b"the fallback"), b"the first build");
+
+        // The client is rebuilt.
+        std::fs::write(&file, b"the second build").unwrap();
+        assert_eq!(read_fresh(&file, b"the fallback"), b"the second build");
+
+        // The build is cleaned away: the server still serves the last
+        // good copy rather than failing.
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(read_fresh(&file, b"the fallback"), b"the fallback");
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

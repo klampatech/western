@@ -7,6 +7,7 @@
 //! headlessly, which is how the screenshot harness will drive it.
 
 pub mod camera;
+pub mod diagnostics;
 pub mod figure;
 pub mod mesher;
 pub mod player;

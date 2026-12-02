@@ -19,7 +19,7 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 
 ---
 
-## ⚠️ CURRENT STATE — 2026-12-02 (after PR #12 — server authority)
+## ⚠️ CURRENT STATE — 2026-12-02 (after PR #12, merged — server authority)
 
 **Phase:** 0 — proof. **The server owns the player and the edits now,
 and the client reconciles against it.** The spec's "the client holds no
@@ -36,7 +36,7 @@ runs on the browser's main thread, so the dev server used to freeze for
 half a second after every edit.
 **Canonical spec:** `docs/SPEC.md` (**D30** added; §7 and §8 updated)
 
-### What landed (PR #12, branch `feature/server-authority`)
+### What landed (PR #12 — **merged** into `main` as `e428af7`)
 
 - **The server owns the player.** `crates/western-server/src/player.rs`
   is new: a `PlayerSession` per client, owning a `western-sim` player,
@@ -108,6 +108,17 @@ half a second after every edit.
 - **WebTransport** — not started. **Persistence across a reload** — not
   started. **Town, horse, NPC, headless CI playtest** — not started.
 
+### Playtest status
+
+**A human can open two browser tabs and watch one player move in the
+other.** The player is a body, the world is bigger than one chunk, and
+the *server* owns the body — the client predicts and is corrected. That
+is three of the Phase 0 boxes and both architecture checks, with the
+"same edits" half of one still to do.
+
+The picture was judged by looking at it and measured: the other player's
+body is 571 pixels of one frame, and the ground behind it is untouched.
+
 ### The ONE next task
 
 > **Reload the page — and the world is still there.**
@@ -131,11 +142,20 @@ WebTransport. One task.
 **Do not** start persistence, the town, the horse, the NPC, or
 WebTransport. One task.
 
+**What D31 settled for the road after this one** (so the next session does
+not re-decide it): the art direction is **09, *strata canyon town***, the
+**irrigated valley** is in the first slice, and the town is built by
+**hand-authoring one town first** — the blueprints are **boxes at more than
+one scale**, so a chunk grows a **second channel of detail boxes**, wear is
+stamped by the generator, and the **frontier street** is the first town
+type. The detail-box channel and the block-edit channel are the same wire
+format change, so do them together.
+
 ### How to pick this up
 
-1. `git checkout main && git pull` — `main` is `ba58687` (PR #10
-   merged). This file is current on the branch `feature/server-authority`
-   (PR #12); after that merges it is on `main` too.
+1. `git checkout main && git pull` — `main` is `e428af7` (PR #12
+   merged). PR #13 (the diagnostic switches, tested) is open on
+   `feature/diagnostic-switch-tests`.
 2. `bash tools/build-client.sh`, then
    `cargo run -p western-server -- --serve --addr 0.0.0.0:8099`.
    The dev server re-reads client files per request and caches the
@@ -154,15 +174,24 @@ WebTransport. One task.
    `?others=0` (the client does not draw the other players),
    `?cam=x,y,z&look=x,y,z` (the camera anywhere), `?debug=1|2|3`.
 
+### Settled since the last handoff
+
+- **The art direction — CHOSEN (D31).** Kyle picked **09, *strata canyon
+  town*** on 2026-12-02, with the five-rule rulebook as the contract. The
+  Phase 0 art-direction box is ticked. The renders are saved and tracked in
+  git: `concept-art/concepts/*.png` are the nine at 1280×720,
+  `concept-art/_shortlist.png` is a Discord-sized three-up (1156×1280),
+  `concept-art/_contact-sheet-chat.png` is all nine, and
+  `docs/ART-DIRECTION.md` is the write-up. *Show Kyle the sheets rather
+  than describing them:* on 2026-12-02 he asked where the images were,
+  because they had been generated, committed, and then left sitting on his
+  disk without ever being posted.
+
 ### Still open
 
 - **The sky** — the haze is done (**D28**); the sky *behind* the world is
   still a flat teal. A gradient, a sun, a horizon band: none blocked,
   none next.
-- **The art direction** — the direction has to be chosen from the
-  concept art before content production, because the direction changes
-  the asset pipeline and the pipeline is expensive to build twice.
-  **Waiting on Kyle.** Recommendation on the table: *strata canyon town*.
 - **The character** — the open question, and where Blender/MCP becomes
   necessary (**D21**). The renders proved a negative prompt cannot fix
   a square-headed minifig; this needs a three-way prototype.
@@ -172,13 +201,21 @@ WebTransport. One task.
 
 ### Blockers / waiting on
 
+- **Kyle: approve PR #14** (the art direction is chosen — D31, docs
+  only). PR #13 is merged.
+- **PR #12 is merged** — the server authority, with spec decision
+  **D30**.
+- **Nothing else is blocked.** The art direction was the last thing
+  waiting on Kyle, and it is settled.
 - **Kyle: choose the art direction** (one decision, unblocks the asset
   pipeline's shape). Recommendation on the table: *strata canyon town*.
   Not chased.
-- **Kyle: approve PR #12** (the server authority). It carries the spec
-  decision **D30**, so it needs his tap before `main` has it.
+- **Kyle: approve PR #13** (the diagnostic switches, tested — a small
+  hardening of PR #12's proof surfaces, no game behaviour change).
+- **PR #12 is merged** — the server authority, with spec decision
+  **D30**.
 - Nothing else is blocked.
-
+>>
 ---
 
 ## ⚠️ SUPERSEDED — 2026-12-01 (after PRs #7, #8, #9 — all merged)

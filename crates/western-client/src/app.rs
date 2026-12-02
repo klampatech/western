@@ -339,7 +339,7 @@ async fn boot() -> Result<(), String> {
         // ?desync=3 makes the server *lie* about this player by three
         // blocks. It is the negative control: the way to prove the
         // client really follows the server is to see the server lie.
-        desync: query_number("desync").unwrap_or(0.0),
+        desync: query_number(crate::diagnostics::DESYNC).unwrap_or(0.0),
     };
     let reply: JoinReply = join(&wanted).await?;
     log(&format!(
@@ -353,9 +353,10 @@ async fn boot() -> Result<(), String> {
     // ?reconcile=0 turns the correction off. The other half of the
     // negative control: with it off, the client's own guess is the only
     // truth the player has.
-    player
-        .borrow_mut()
-        .set_reconcile(!query_is("reconcile", "0"));
+    player.borrow_mut().set_reconcile(!query_is(
+        crate::diagnostics::RECONCILE,
+        crate::diagnostics::OFF,
+    ));
     {
         let w = world.borrow();
         if let Some(chunk) = w.chunk(centre) {
@@ -413,7 +414,7 @@ async fn boot() -> Result<(), String> {
         others,
         net,
         tile,
-        query_is("others", "0"),
+        query_is(crate::diagnostics::OTHERS, crate::diagnostics::OFF),
     );
 
     Ok(())
@@ -458,12 +459,7 @@ fn camera_from_url(fallback_from: glam::Vec3, fallback_look: (i32, i32, i32)) ->
 /// follows it: `?desync=3` is the key `desync` and the value `3`.
 fn query_number(key: &str) -> Option<f32> {
     let search = web_sys::window()?.location().search().ok()?;
-    search
-        .trim_start_matches('?')
-        .split('&')
-        .find_map(|pair| pair.strip_prefix(key))
-        .and_then(|pair| pair.strip_prefix('='))
-        .and_then(|value| value.trim().parse::<f32>().ok())
+    crate::diagnostics::number_in(&search, key)
 }
 
 /// Is a key in the URL set to a value?
@@ -471,10 +467,7 @@ fn query_is(key: &str, value: &str) -> bool {
     let Some(search) = web_sys::window().and_then(|w| w.location().search().ok()) else {
         return false;
     };
-    search
-        .trim_start_matches('?')
-        .split('&')
-        .any(|pair| pair == format!("{key}={value}"))
+    crate::diagnostics::is_in(&search, key, value)
 }
 
 /// Fetch one chunk from the server.

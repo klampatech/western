@@ -539,7 +539,11 @@ A second *player*, session management, chat and social are later. The
       tower and a telegraph line, and the proof pictures are in
       `docs/proofs/`. What is **not** done is the half that says
       *generates* — the generator that varies this town does not exist
-      yet, which is D31's own order: the town is built by hand first.)
+      yet, which is D31's own order: the town is built by hand first.
+      **D37** adds the second pass: the street has boardwalks, the
+      shopfronts have parapets and sign boards, the buildings are
+      hollow, and the church and the windmill stand up. The town reads;
+      it is still hand-authored.)
 - [ ] **Ride a horse**
 - [ ] One NPC walks a daily schedule
 - [x] Concept art exists for the art direction and **one direction is
@@ -892,6 +896,64 @@ street. The weathering is visible in the wire: the general store's
 sign and the sheriff's sign are **gone**, the assay office's sign and
 the saloon's are not; three roofs carry a patch of another material.
 The pictures are in `docs/proofs/`.
+
+**D37 — 2026-12-02 — The street has a boardwalk, and the buildings are hollow.**
+The first town had walls and a roof and no **street**. D36's town was a
+row of boxes beside a strip of dirt, and the only thing that showed it
+was the picture: a western main street is not that. It is a row of
+**false fronts over a boardwalk**, and the second pass built that.
+
+- **The street has boardwalks.** A plank walkway down each side, raised
+  a third of a block off the dirt, on posts, with a rail and steps down
+  to the street, and a **porch roof** leaning from the shopfronts out
+  over the walk.
+- **A false front is a flat wall carried above the roof line**, and it
+  is capped with a **parapet** and a stepped cornice. Every building
+  with a facade has one.
+- **A sign is a board over the door**, not a stripe across the front.
+- **An opening with a frame is a window**; an opening without one is a
+  hole. The frames are dark timber, so a pale window reads against a
+  pale wall — a pale frame on a pale wall is not a frame at all.
+- **The buildings are hollow.** The walls are panels and the middle is
+  empty, so the saloon has a bar, a back bar of bottles, tables and a
+  stove in it, and you can see them through the glass.
+- **The road is pale dust and the ground is red.** A western street
+  between red ground is sand; a red road in a red country reads as one
+  thing.
+
+Two more buildings that any western town is read by: a **church** with
+a stepped gable, a steeple and a cross, and a **windmill** with a
+braced tower and a wheel.
+
+Rejected: a slope as a tilted box (a box turns about the vertical
+only, so a slope has to be built out of steps); a solid building with
+an interior painted on it (a building that is a solid box has no
+inside); the sign band the width of the front (a sign across the whole
+facade is a stripe, not a sign); a pale frame on a pale wall.
+
+What it does **not** do: the buildings do not **collide** — the
+collision is a height map of the ground, so the player walks straight
+through a wall, and that is a whole-project gap rather than a town one;
+detail boxes cast no shadows, so the porch roof shades nothing; and the
+interiors are lit by the sun that does not reach them, so they are dim.
+
+**The concept art came after the first cut of the pass, not before
+it.** The street was rebuilt against the **first** set's 02 and 09 —
+the false fronts, the boardwalks, the parapets and the lamp posts all
+come from there — and the **second** set (the saloon's inside, the
+store's inside, the stable, the forge and the skyline) was generated in
+the same two palettes and is the reference for what comes next.
+
+Verified: **557 detail boxes** across the town's chunks against **none**
+in the `--no-town` control, and each chunk grows by exactly **thirty
+bytes a box** — chunk (2,−2) from 1,998 to 8,088 (203 boxes), chunk
+(2,−1) from 2,641 to 8,071 (181), chunk (1,−1) from 3,469 to 5,299
+(61), chunk (3,−1) from 2,903 to 4,103 (40), chunk (2,0) from 2,201 to
+3,221 (34), chunk (1,−2) from 1,944 to 2,874 (31), chunk (3,−2) from
+2,261 to 2,471 (7). In the browser, the town and the control — the same
+camera, the same country, the town taken away — differ by **157,092
+pixels** of strong difference in a 780×437 frame, and the difference is
+a picture of a street. The pictures are in `docs/proofs/`.
 
 **D1 — 2026-12-01 — The deliverable is a game, not an engine.**
 Kyle chose one great western survival crafting game over a reusable voxel
@@ -1569,6 +1631,32 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-02 — The street has a boardwalk, and the buildings are hollow (D37).**
+- **The street was wrong.** D36's town was a row of boxes beside a
+  strip of dirt; the picture showed it. A western main street is a row
+  of **false fronts over a boardwalk**.
+- **The boardwalks**: a plank walk down each side, raised off the dirt,
+  on posts, with a rail, steps down to the street, and a **porch roof**
+  from the shopfronts out over the walk.
+- **The parapets**: a false front is a flat wall carried above the
+  roof line, and it is capped with a cornice. Every facade has one.
+- **The sign is a board over the door**, not a stripe across the front.
+- **The frames are dark timber**, so a pale window reads against a pale
+  wall.
+- **The buildings are hollow**: the saloon has a bar, a back bar of
+  bottles, tables and a stove in it, and you can see them through the
+  glass.
+- **The road is pale dust and the ground is red.**
+- **Two buildings any western town is read by**: a church with a
+  stepped gable, a steeple and a cross, and a windmill with a braced
+  tower and a wheel.
+- **Verified**: 557 detail boxes against none in the `--no-town`
+  control, thirty bytes a box on the wire exactly, and 157,092 pixels
+  of strong difference in the browser against the control.
+- **Not done**: the buildings do not **collide** — the collision is a
+  height map of the ground, so the player walks through a wall, and
+  that is a whole-project gap rather than a town one.
 
 **2026-12-02 — A chunk grows a second channel, and there is a town on it (D36).**
 - **The channel.** A chunk is one block per cell and the mesher emits one

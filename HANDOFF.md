@@ -19,17 +19,20 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 
 ---
 
-## ⚠️ CURRENT STATE — 2026-12-02 (PR #19 — there is a town on it)
+## ⚠️ CURRENT STATE — 2026-12-02 (PR #19 — the town, and a second pass on it)
 
-**Phase:** 0 — proof. **The world has a town on it.** The country is
-still generated and the edits are still written down (**D35**), and now
-a chunk carries a **second channel**: a list of **detail boxes** that
-are not voxels, which the mesher turns into extra quads. The first town
-is **hand-authored** — a street with its plots fronting it, hitching
-posts, a water tower and a telegraph line (**D36**) — because D31's
-order is that the town is built by hand *before* anything that varies
-it is written, and the spec's named failure mode is a generator that
-produces noise rather than a town.
+**Phase:** 0 — proof. **The world has a town on it, and the town has a
+street.** The country is still generated and the edits are still written
+down (**D35**), and a chunk carries a **second channel**: a list of
+**detail boxes** that are not voxels, which the mesher turns into extra
+quads. The town is **hand-authored** — because D31's order is that the
+town is built by hand *before* anything that varies it is written, and
+the spec's named failure mode is a generator that produces noise rather
+than a town. The **second pass** (**D37**) rebuilt the street against
+the concept art: boardwalks down both sides, parapets over the
+shopfronts, sign boards over the doors, framed windows, porch roofs,
+lamps on the kerb, a hollow saloon with a bar in it, and a church and a
+windmill on the skyline.
 **Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
 **Dev server:** `http://100.95.111.112:8099/` — the server serves the
 **release** client by default (`--client-profile debug` for the slow
@@ -90,26 +93,46 @@ takes it away; that is the control.
   to one chunk alone would vanish the moment that chunk went out of
   range. The copies are the same geometry in the same place, so the
   second copy loses the depth test and nothing is drawn twice.
+- **THE SECOND PASS (D37).** The first town had walls and a roof and
+  no *street*. The picture showed it: a western main street is a row
+  of **false fronts over a boardwalk**.
+  - **The street has boardwalks** — a plank walk down each side, raised
+    off the dirt, on posts, with a rail, steps down to the street, and
+    a **porch roof** leaning from the shopfronts out over the walk.
+  - **A false front is a flat wall carried above the roof line**, and
+    it is capped with a **parapet** and a stepped cornice.
+  - **A sign is a board over the door**, not a stripe across the front.
+  - **An opening with a frame is a window.** The frames are dark
+    timber, so a pale window reads against a pale wall.
+  - **The buildings are hollow** — the walls are panels and the middle
+    is empty, so the saloon has a bar, a back bar of bottles, tables
+    and a stove in it, and you can see them through the glass.
+  - **The road is pale dust and the ground is red.**
+  - **The church and the windmill** — a stepped gable, a steeple and a
+    cross; a braced tower and a wheel.
 
 ### What was verified, and how
 
 - **Native:** `cargo fmt --all --check` clean, `cargo clippy --workspace
   --all-targets -- -D warnings` clean, `cargo test --workspace` — **220
   pass, 0 fail** (210 before this change).
-- **Over the wire:** the town puts **169 detail boxes** into the
-  world's five chunks; the `--no-town` control puts **none**. Each
-  chunk grows by exactly **thirty bytes a box**: chunk (2,−2) from
-  1,931 to 3,851 (64 boxes), chunk (2,−1) from 2,641 to 4,981 (78),
-  chunk (3,−1) from 2,903 to 3,233 (11), chunk (3,−2) from 2,261 to
-  2,531 (9), chunk (2,0) from 2,201 to 2,411 (7).
+- **Over the wire:** the town puts **557 detail boxes** into the
+  world's chunks; the `--no-town` control puts **none**. Each chunk
+  grows by exactly **thirty bytes a box**: chunk (2,−2) from 1,998 to
+  8,088 (203 boxes), chunk (2,−1) from 2,641 to 8,071 (181), chunk
+  (1,−1) from 3,469 to 5,299 (61), chunk (3,−1) from 2,903 to 4,103
+  (40), chunk (2,0) from 2,201 to 3,221 (34), chunk (1,−2) from 1,944
+  to 2,874 (31), chunk (3,−2) from 2,261 to 2,471 (7).
 - **In the browser, the town is a picture and the control is not.** Two
   servers of the same country — one with the town, one with
   `--no-town` — and the same camera
-  (`?cam=43,26,-6&look=43,25,-22`). The strong difference (channel
-  delta > 60) is **303,059 pixels** in the band above the log overlay.
-  The difference is a picture of a street and nothing else: the mesa,
-  the sky and the ground around it are untouched. The pictures are in
-  `docs/proofs/`.
+  (`?cam=42,23,5&look=42,24,-27`). The strong difference (channel
+  delta > 60) is **157,092 pixels** in a 780×437 frame. The difference
+  is a picture of a street and nothing else: the mesa, the sky and the
+  ground around it are untouched. The pictures are in `docs/proofs/`.
+  **The client's log panel is HTML**: hide `#panel` and `#log` with
+  `document.getElementById('panel').style.display='none'` before a
+  capture, or the picture is half log.
 - **The weathering is visible in the wire.** The general store's sign
   and the sheriff's sign are **gone**; the assay office's sign and the
   saloon's are not. Three roofs carry a patch of another material. The
@@ -124,6 +147,11 @@ takes it away; that is the control.
   long and its box was in the chunk at its middle, so it was drawn
   only when *that* chunk was loaded. It now goes in every chunk it
   touches.
+- **Two more defects were caught by the picture.** The sign band was
+  the width of the whole front — a stripe, not a sign — and the window
+  frames were the same pale board as the wall, so a window was a pale
+  rectangle on a pale wall. The frames are dark timber now, and the
+  sign is a board over the door.
 
 ### Unverified / not done
 
@@ -142,7 +170,15 @@ takes it away; that is the control.
   two washes because that ground is flat; there is no rule yet that
   says where a town goes, and the site would move if the terrain
   generator changed.
-- **The world's edits are not versioned and not shared.** Two servers
+- **The buildings do not collide.** The collision is a **height map**
+  of the ground, so the player walks straight through a wall — and that
+  is a whole-project gap, not a town one: the terrain's cliffs do not
+  block a player either. **Kyle will hit this on his walk.**
+- **Detail boxes cast no shadows**, so the porch roof shades nothing
+  and a building does not shade the street beside it.
+- **The interiors are dim**, because the sun does not reach them and
+  there are no other lights yet.
+- **The town's edits are not versioned and not shared.**
   each have their own file; there is no way to merge them.
 - **The client's prediction still leads the server by ~0.3 s** (20–40
   inputs in flight) over plain HTTP on a software-rendered browser. That
@@ -153,12 +189,22 @@ takes it away; that is the control.
 
 ### Playtest status
 
-**A human can stand in a frontier street.** Walk down it: the road is
-dirt, the shopfronts on one side are lit and the other side is in the
-violet shade, the telegraph line runs down the kerb with the wire
-between the poles, and the water tower is at the north end. The
-picture was judged by looking at it and measured against the
+**A human can walk down a frontier street.** Walk down it: the road is
+pale dust between red ground, a plank boardwalk runs down each side
+with a rail and steps down to the street, a porch roof leans out over
+the walk from the false fronts, the shopfronts have framed windows and a
+sign board over the door, the telegraph line runs down the kerb with the
+wire between the poles, lamps stand on the kerb, the saloon has a bar
+you can see through the window, and the church steeple and the windmill
+are on the skyline.
+
+**Kyle is walking it as this lands**, and his notes are the newest
+task. The picture was judged by looking at it and measured against the
 `--no-town` control, so the town is the difference and nothing else.
+
+**He will walk through walls.** The collision is a height map of the
+ground, so a building does not stop a player — that is a whole-project
+gap and it is the first thing he will trip over.
 
 ### The ONE next task
 
@@ -168,9 +214,19 @@ D31 settled the shape of this, so the next session does not re-decide
 it. The town is hand-authored and it reads; what is missing is the
 **generator** — the layout grammar and the structure templates that
 turn *a* town into *towns*: the main street axis, the plots fronting
-it, the hitching posts, the telegraph line, and the building types
-beyond the frontier street (the mine headframe, the ore claims and the
-rail spur are Phase 1).
+it, the boardwalks, the hitching posts, the telegraph line, and the
+building types beyond the frontier street (the mine headframe, the ore
+claims and the rail spur are Phase 1).
+
+**Kyle's notes from his walk come first.** He said he would walk it and
+give detailed notes on what he can see; anything he says is the newest
+task, and the generator is what is left when the notes are done.
+
+Two things the generator must respect, all learned here: the buildings
+stand on **the ground that is actually there**; the **shopfronts face
+the sun** (the sun is in the west, so the lit side of the street is
+the east side); and the town is a **street of false fronts over
+boardwalks**, not a row of boxes beside a strip of dirt.
 
 The failure mode the spec names is *"if the town generator produces
 noise rather than a town, Phase 0 has failed regardless of what else

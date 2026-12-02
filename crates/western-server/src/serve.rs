@@ -530,6 +530,10 @@ mod tests {
             index_path: root.join("assets/web/index.html"),
             wasm_path: root.join("target/wasm32-unknown-unknown/release/western_client_bg.wasm"),
             glue_path: root.join("target/wasm32-unknown-unknown/release/western_client.js"),
+            // A test does not get a world of its own: the world file
+            // lives in the repository, and a test run must not leave one
+            // behind. The world under test is the country, not the file.
+            world_path: None,
             ..Options::default()
         }
     }

@@ -500,7 +500,9 @@ A second *player*, session management, chat and social are later. The
       player walks, sprints, jumps, lands, and stops at the foot of a
       step. **D30** — and the server owns it: the client predicts and
       reconciles, so the architecture check below can be ticked.)
-- [ ] Break and place blocks
+- [x] Break and place blocks (**D32** — the server owns the edits: the
+      client asks, the server decides, the changed chunk comes back, and
+      a second client sees it)
 - [ ] Reload the page — the world is **still there** (server-side persistence)
 - [ ] A **western town** generates and *reads as a western town*: a street
       axis, buildings fronting it, a hitching post, a water tower
@@ -521,7 +523,10 @@ They prove the Minecraft-style split is real, not that multiplayer works:*
       same world and the same edits (**D30** — the server owns the player
       and the client reconciles against it. Measured: two browser sessions,
       each with its own player, and the second draws the first's body at
-      the server's authoritative position; proved by a negative control
+      the server's authoritative position; proved by a negative control.
+      **D32** gives the *edits* half its teeth: the client asks the server
+      to change a block and the **server** is the one that changes it, so
+      the second tab's world changes too
       that changes **571 pixels of one frame** and nothing else. The
       *edits* half of the check is still ahead of the code: block editing
       has no network path yet, so there are no edits to share.)
@@ -1087,6 +1092,158 @@ wire format and the mesher for no gain, when detail boxes ride alongside
 instead); deferring the valley to Phase 3 (it is the cheapest proof of the
 palette-as-language idea, and it is where a town belongs); a hand-painted
 atlas before the town (the atlas is a swap, and the town is the risk).
+**D34 — 2026-12-02 — The arch was a wall, because the ground was a column.**
+Kyle built an arch, walked into it, and found that the space under the
+lintel had collision. That was D33's simplification taken to its limit
+and found wanting: the ground was **one solid cuboid per column**, from
+the bottom of the world to the top of the column — so a block above a
+hole made the whole column solid, and an arch was a wall.
+
+An arch is not a decoration. It is a doorway, a porch, a mine entrance,
+a roof over a room — and a game about building needs the air to be
+**air**.
+
+**The ground is a stack of runs now.** A column is not one solid thing;
+it is a stack of solid **runs** with air in between: the ground's run,
+the leg of the arch's run, the lintel its own run. Each run is one
+collider, so the cost is unchanged — **one collider a column** for flat
+ground, and one more for the lintel. (Pinned by a test, because the
+whole point of the simplification was that it was cheap.)
+
+What it changes: air is air; a block that floats is a **platform** you
+can stand on; a hole dug into a column is a hole you can fall into; a
+doorway is a doorway. What it does not change: the ground still reaches
+the bottom of the world, so a player who mines it out stands on the
+world floor rather than falling out of the world.
+
+Verified: a sim test walks a player **under** an arch — with the old
+column model it stops at x=7.7, against the wall; the client's test
+does the same through the client's own path; the collider count is
+pinned; and in the browser a player walked straight through a floating
+block's column, from z=12 to z=1 with x unchanged.
+
+**D33 — 2026-12-02 — The collision was a lie, and the freeze was a debug build.**
+Kyle played the edits on the dev server and found two things: a freeze
+after a block was placed or broken, and blocks that **another** client
+had placed had no collision — you could stand half-way inside one. Both
+were real, and both were the same kind of mistake: something that was
+built once and never built again.
+
+**The freeze was the mesher, and the mesher was in a debug build.** The
+mesher runs on the browser's **main thread** — it has to, it writes the
+geometry the renderer draws — and an edit re-meshes the chunk that
+changed **and its four neighbours**, because a chunk's light along its
+border belongs to the blocks next door. Measured, in the browser: a
+**debug** wasm meshes a chunk in **62ms** against **8ms** in release
+(the benchmark is in the tree: `cargo test -p western-client --release
+mesh_timing -- --ignored --nocapture`), and five chunks of that in one
+frame is a **457ms long task** — half a second of frozen picture, every
+time a block changed. Two fixes, and both of them are the honest ones:
+the dev server serves the **release** client by default, because a dev
+server is what a person *plays* and a debug wasm is eight times the
+size and seven times the work; and the neighbours are **spread over the
+frames that follow**, one chunk per frame, because the light along a
+border settles in a frame or two anyway. Measured after: **no long
+tasks at all**, and the worst frame **38ms** against a 25ms baseline —
+where before it was **504ms**.
+
+**The collision was the ground, and the ground was built once.** The
+ground *is* the collision: a column of colliders, built from the
+blocks. The client built it when the chunk arrived and **never again**
+— so a block another client placed was solid on the server and **air**
+in the client's own prediction, and the player walked into it and
+floated inside it. The fix is one rule: **a chunk that changes brings
+its ground with it**.
+
+But the fix needed a shape, because the rule was written **twice** —
+once in the client and once in the server — and that is exactly how the
+bug existed: the server rebuilt its ground on an edit and the client
+did not, and nothing said they had to agree. So the ground now lives in
+**one place**, in the simulation crate, and the client and the server
+both use it. Two details came out of writing it once:
+
+- The new ground goes in **before** the old ground comes out. A player
+  standing on the changed blocks is never standing on nothing for a
+  frame: the new ground catches them, and then the old ground is taken
+  away.
+- A player who does **not** have a chunk's ground is not given it. The
+  ground of a chunk the player was never told about is not the
+  player's to stand on.
+
+**The simplification, stated out loud:** the ground is a **column** —
+solid from the bottom of the world up to the top of the column — so a
+block floating in the air makes the whole column solid, and the picture
+shows air where the collision says stone. The client and the server
+share the simplification, which is what makes them agree; it is a lie
+you can see, and it is the price of a ground that is one collider per
+column instead of one per block.
+
+Rejected: meshing on a worker thread (the right answer eventually, and
+a big one — the mesher would need the world's blocks, not just a
+chunk); shortening the sun's shadow reach so the neighbours could not
+change (the mesas would stop casting long shadows, and the long shadow
+is the art direction); a per-block collider model (six thousand
+colliders for the chunks around one player).
+
+**D32 — 2026-12-02 — The server owns the edits: the client asks, the server decides, and the other client sees it.**
+The player was server-owned but the **world** was not: the client could
+not change a block at all, and when it could, the question of who owns
+the change would have been exactly the question **D30** had already
+answered for the player. It is the same answer. The client says what it
+wants — "break that", "put one here" — and the **server** applies the
+edit to the chunk it owns; the changed chunk comes back in the reply, so
+what the client draws is what the server decided, not what it hoped for.
+A client that edited its own copy would be a client with a world nobody
+else can see.
+
+**How a client learns about somebody else's edit** is a **revision**:
+the world counts its edits, and a client asks what has changed since the
+revision it has seen. The usual answer is an empty list, so the client
+can ask on a timer without cost, and the server never has to keep a list
+of who is watching what. The revision is not carried in the chunk: the
+chunk is re-fetched when the revisions say it changed, and a chunk that
+arrives is by definition the newest one — so the extra field would be a
+second thing to keep in step for no gain.
+
+Two things the server had to decide, and both are decisions a client
+could have made for it if the client were the owner:
+
+1. **What an edit means.** A break is solid to air; a place is air to
+   solid. Replacing a solid block with another solid block is **not** an
+   edit — it is a way to erase a wall without breaking it — so the server
+   refuses it. The rule is the server's, and it is a rule about the
+   *world*, not about this client.
+2. **The ground under a player.** A player's collider is built from the
+   blocks when they joined. Dig the ground out from under them and that
+   collider is a lie — the server would be simulating a world that no
+   longer exists — so an edit rebuilds the ground of the chunk it
+   touched, for every player standing on it.
+
+The client picks the block it is looking at with a **voxel ray** — the
+Amanatides and Woo traversal, stepping from cell boundary to cell
+boundary instead of sampling along the ray and hoping to hit something
+thin. It is a pure function of the world the client was sent, so it is
+tested without a browser: a ray finds the block it is pointed at, misses
+when it is pointed away, stops at the distance it was given, says which
+face it came in through (which is where a new block would go), and stops
+at the edge of the world the client was told about.
+
+**Measured, in two browser sessions.** One client breaks a block and the
+other sees it: the second client's picture changes by **1,435 pixels** in
+a tight region at the crosshair, against a **control of 0 pixels** for
+two captures with nothing happening in between. The second client then
+sees a block placed as well — **6,042 pixels**, which is the new block
+*and* the shadow it casts on the cliff behind it. The server's own copy
+of the chunk is the one everybody reads: a break is `0` in it, a placed
+block is the block the client asked for, and a client that never joined
+is refused with **HTTP 400**.
+
+Rejected: the client editing its own copy (it would be a world of one);
+pushing the edits to the clients (the server would have to keep a list
+of who is watching what, and the revision answers the same question for
+free); putting the revision inside the chunk payload (a second thing to
+keep in step, for no gain); letting a solid block be silently replaced
+(a way to erase a wall without breaking it).
 
 **D30 — 2026-12-02 — The server owns the player, the client predicts and reconciles, and the proof is a server that lies.**
 **D29** settled the shape of the answer; this is the answer, built and
@@ -1261,6 +1418,61 @@ character treatment by prompt.
   4. **The frontier street is the first town type.** The headframe, the
      ore claims and the rail spur are Phase 1.
 - **Nothing is blocked on the art direction any more.**
+**2026-12-02 — The arch was a wall: the ground is a stack of runs now (D34).**
+- **Found by building one.** Kyle built an arch and walked into it: the
+  air under the lintel had collision.
+- **The cause was D33's simplification**: one solid cubider per column,
+  from the bottom of the world to the top — so a block above a hole made
+  the whole column solid.
+- **The ground is a stack of solid runs now**, with air in between. One
+  collider per run, so the cost is unchanged — one a column for flat
+  ground, one more for a lintel (pinned by a test).
+- **Air is air**: a doorway is a doorway, a floating block is a
+  platform, a hole dug into a column is a hole you can fall into.
+- **Verified**: the sim test walks a player under an arch (with the old
+  model it stops at the wall), the client's test does the same through
+  the client's path, and in the browser a player walked straight through
+  a floating block's column — z=12 to z=1, x unchanged.
+
+**2026-12-02 — The collision was a lie, and the freeze was a debug build (D33).**
+- **Found by playing it.** Kyle tested the edits on the Tailscale dev
+  server: a freeze after an edit, and blocks placed by another client
+  with no collision — you could float half-way inside one.
+- **The freeze was the mesher in a debug build.** It runs on the
+  browser's main thread, and an edit re-meshes five chunks: **457ms**
+  of long task in a debug build, against **62ms** per chunk of meshing
+  against **8ms** in release. Fixed by serving the **release** client
+  by default and by spreading the neighbours' re-meshing over the
+  frames that follow. Measured after: **no long tasks**, worst frame
+  **38ms** against a 25ms baseline — before, **504ms**.
+- **The collision was the ground, built once and never again.** A
+  chunk that changes now **brings its ground with it**.
+- **The ground lives in one place now** — in the simulation crate, used
+  by the client and the server — because they have to agree about
+  where the ground is, and writing the rule twice is how they stopped
+  agreeing.
+- **The new ground goes in before the old ground comes out**, so a
+  player is never standing on nothing for a frame; and a player who
+  does not have a chunk's ground is not given it.
+
+**2026-12-02 — The server owns the edits (D32).**
+- **The client asks and the server decides.** A click says "break that"
+  or "put one here"; the **server** applies the edit to the chunk it
+  owns and sends the changed chunk back, so the client draws what the
+  server decided.
+- **A client learns about somebody else's edit by asking.** The world
+  counts its edits; a client asks what changed since the revision it
+  has seen, and the usual answer is nothing.
+- **The server decides what an edit means.** A break is solid to air, a
+  place is air to solid, and replacing a solid block with another solid
+  block is refused — it is a way to erase a wall without breaking it.
+- **The ground under a player is rebuilt** when the blocks under it
+  change, or the server would be simulating a world that no longer
+  exists.
+- **Measured, in two browser sessions:** one client breaks a block and
+  the other sees it — **1,435 pixels** in a tight region at the
+  crosshair, against a **control of 0 pixels**. The place is visible
+  too: **6,042 pixels**, the new block and the shadow it casts.
 
 **2026-12-02 — The server owns the player, and the client reconciles (D30).**
 - **The server owns the player now.** It runs a `PlayerSession` per

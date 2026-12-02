@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 
 use western_core::protocol::chunk_from_flat;
-use western_world::chunk::{CHUNK_SIZE, Chunk, ChunkPos};
+use western_world::chunk::{CHUNK_HEIGHT, CHUNK_SIZE, Chunk, ChunkPos};
 use western_world::terrain::{self, TerrainMaterials, TerrainParams};
 
 /// The world, generated on demand and remembered.
@@ -23,6 +23,16 @@ pub struct World {
     materials: TerrainMaterials,
     params: TerrainParams,
     cache: HashMap<ChunkPos, Chunk>,
+    /// The revision of each chunk: the world revision at which it was
+    /// last edited.
+    ///
+    /// This is how a client learns what changed without polling every
+    /// chunk: it remembers the revision it has seen and asks what is
+    /// newer. The server does not have to push, and the client does not
+    /// have to fetch what did not change.
+    revisions: HashMap<ChunkPos, u64>,
+    /// The world's revision: bumped on every edit.
+    revision: u64,
 }
 
 impl World {
@@ -32,6 +42,8 @@ impl World {
             materials,
             params,
             cache: HashMap::new(),
+            revisions: HashMap::new(),
+            revision: 0,
         }
     }
 
@@ -44,6 +56,90 @@ impl World {
         self.cache
             .get(&pos)
             .expect("the chunk was generated a moment ago")
+    }
+
+    /// The chunk at a position, for when it is about to be changed.
+    fn chunk_mut(&mut self, pos: ChunkPos) -> &mut Chunk {
+        if !self.cache.contains_key(&pos) {
+            let chunk = terrain::generate_chunk(pos, &self.params, &self.materials);
+            self.cache.insert(pos, chunk);
+        }
+        self.cache
+            .get_mut(&pos)
+            .expect("the chunk was generated a moment ago")
+    }
+
+    /// Set a block, and report the chunk it was in and that chunk's new
+    /// revision.
+    ///
+    /// The world is the **server's** copy: a client says what it wants
+    /// and the server decides, so this is the only place a block
+    /// changes. `None` means the position is not in the world.
+    pub fn set_block(
+        &mut self,
+        x: i32,
+        y: i32,
+        z: i32,
+        block: western_core::BlockId,
+    ) -> Option<(ChunkPos, u64)> {
+        if y < 0 || y >= CHUNK_HEIGHT as i32 {
+            return None;
+        }
+        let pos = ChunkPos::new(
+            x.div_euclid(CHUNK_SIZE as i32),
+            z.div_euclid(CHUNK_SIZE as i32),
+        );
+        let local_x = x.rem_euclid(CHUNK_SIZE as i32) as usize;
+        let local_z = z.rem_euclid(CHUNK_SIZE as i32) as usize;
+
+        {
+            let chunk = self.chunk_mut(pos);
+            if !chunk.set(local_x, y as usize, local_z, block) {
+                return None;
+            }
+        }
+
+        self.revision += 1;
+        let revision = self.revision;
+        self.revisions.insert(pos, revision);
+        Some((pos, revision))
+    }
+
+    /// The block at a world position, if it is in the world.
+    pub fn block_at(&mut self, x: i32, y: i32, z: i32) -> Option<western_core::BlockId> {
+        if y < 0 || y >= CHUNK_HEIGHT as i32 {
+            return None;
+        }
+        let pos = ChunkPos::new(
+            x.div_euclid(CHUNK_SIZE as i32),
+            z.div_euclid(CHUNK_SIZE as i32),
+        );
+        let chunk = self.chunk_mut(pos);
+        chunk.get(
+            x.rem_euclid(CHUNK_SIZE as i32) as usize,
+            y as usize,
+            z.rem_euclid(CHUNK_SIZE as i32) as usize,
+        )
+    }
+
+    /// The world's revision: how many times it has been edited.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// The chunks that have changed since the revision the client saw.
+    ///
+    /// The list is the answer to "what is new?", and it is empty when
+    /// nothing has happened — which is the usual case.
+    pub fn changed_since(&self, since: u64) -> Vec<(ChunkPos, u64)> {
+        let mut changed: Vec<(ChunkPos, u64)> = self
+            .revisions
+            .iter()
+            .filter(|(_, revision)| **revision > since)
+            .map(|(pos, revision)| (*pos, *revision))
+            .collect();
+        changed.sort_by_key(|(pos, _)| (pos.x, pos.z));
+        changed
     }
 
     /// The encoded chunk at a position, as it travels to a client.

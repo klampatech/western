@@ -25,7 +25,8 @@ use western_core::atlas::AtlasManifest;
 use western_core::protocol::BlockTable;
 use western_world::chunk::ChunkPos;
 
-use crate::camera::{Camera, Input, advance};
+use crate::camera::{Camera, Input, look};
+use crate::player::LocalPlayer;
 use crate::render::webgl2::WebGl2Renderer;
 use crate::render::{ChunkMesh, RenderFrame, Renderer};
 use crate::stream::{ChunkPlan, Geometry, chunk_at};
@@ -107,13 +108,15 @@ async fn boot() -> Result<(), String> {
     *drawn.borrow_mut() = geometry.borrow().chunks();
     log("the first chunk is here");
 
-    // The rest of the neighbourhood arrives in the background: the
-    // world fills in while the player is already looking at it.
-    for pos in plan.wanted(centre) {
-        if pos == centre {
-            continue;
+    // The player is put on the ground of the first chunk, so there is
+    // something to stand on from the very first frame.
+    let player = Rc::new(RefCell::new(LocalPlayer::new([8.0, 24.0, 8.0])));
+    log("the player is on the ground");
+    {
+        let w = world.borrow();
+        if let Some(chunk) = w.chunk(centre) {
+            player.borrow_mut().on_chunk(centre, chunk);
         }
-        spawn_fetch(world.clone(), geometry.clone(), drawn.clone(), pos);
     }
 
     // What came out of the mesher, in numbers. A black screen is either
@@ -178,16 +181,17 @@ async fn boot() -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     log("atlas uploaded");
 
-    // The camera opens on the country: above the corner farthest from
-    // the tallest thing in view, high enough to see over it, looking
-    // at the summit.
+    // The player opens on the country: standing on the ground at the
+    // corner farthest from the tallest thing in view, looking at the
+    // summit.
     //
-    // A camera at ground level sees a wall of rock, because the world
-    // is one chunk wide at the start: there is no "far enough" to
-    // stand back to, and the only distance that shows the country is
-    // up. When the world has streamed in, this becomes where the
-    // player stands, and the framing question disappears.
-    let (summit, standing) = {
+    // A camera at ground level used to see a wall of rock, because the
+    // camera could fly and the world was one chunk wide: there was no
+    // "far enough" to stand back to. Now the camera is a person
+    // standing on the ground, and a person on the ground in this
+    // country sees the mesa across the flats — which is the view the
+    // game is actually about.
+    let (summit, corner, standing) = {
         let world = world.borrow();
         let summit = world.summit().unwrap_or((8, 24, 8));
         let corners = [(1, 1), (14, 1), (1, 14), (14, 14)];
@@ -201,11 +205,13 @@ async fn boot() -> Result<(), String> {
             .copied()
             .unwrap_or((1, 1));
         let standing = world.surface_height(corner.0, corner.1).unwrap_or(22);
-        (summit, (corner, standing))
+        (summit, corner, standing)
     };
-    let (corner, standing) = standing;
-    let eye = standing.max(summit.1 as i32) + 8;
-    let from = glam::Vec3::new(corner.0 as f32 + 0.5, eye as f32, corner.1 as f32 + 0.5);
+    let from = glam::Vec3::new(
+        corner.0 as f32 + 0.5,
+        standing as f32,
+        corner.1 as f32 + 0.5,
+    );
 
     // ?cam=x,y,z&look=x,y,z puts the camera somewhere, so a view can be
     // shared and a bug can be looked at from the same place twice.
@@ -233,6 +239,39 @@ async fn boot() -> Result<(), String> {
             camera.forward()
         ));
     }
+    // The player stands on the ground under the camera, so the game
+    // opens in the country rather than in the air.
+    let spawn = {
+        let cam = camera.borrow();
+        let x = cam.position.x as i32;
+        let z = cam.position.z as i32;
+        let ground = world.borrow().surface_height(x, z).unwrap_or(22);
+        [cam.position.x, (ground + 1) as f32, cam.position.z]
+    };
+    let player = Rc::new(RefCell::new(LocalPlayer::new(spawn)));
+    {
+        let w = world.borrow();
+        if let Some(chunk) = w.chunk(centre) {
+            player.borrow_mut().on_chunk(centre, chunk);
+        }
+    }
+    log("the player is on the ground");
+
+    // The rest of the neighbourhood arrives in the background: the
+    // world fills in while the player is already looking at it.
+    for pos in plan.wanted(centre) {
+        if pos == centre {
+            continue;
+        }
+        spawn_fetch(
+            world.clone(),
+            geometry.clone(),
+            drawn.clone(),
+            player.clone(),
+            pos,
+        );
+    }
+
     let input = Rc::new(RefCell::new(Input::default()));
     wire_input(&canvas, &input);
 
@@ -246,6 +285,7 @@ async fn boot() -> Result<(), String> {
         world.clone(),
         geometry.clone(),
         drawn.clone(),
+        player,
         plan,
         centre,
         canvas.clone(),
@@ -304,6 +344,7 @@ fn spawn_fetch(
     world: Rc<RefCell<ClientWorld>>,
     geometry: Rc<RefCell<Geometry>>,
     drawn: Rc<RefCell<Vec<ChunkMesh>>>,
+    player: Rc<RefCell<LocalPlayer>>,
     pos: ChunkPos,
 ) {
     wasm_bindgen_futures::spawn_local(async move {
@@ -321,6 +362,10 @@ fn spawn_fetch(
                     let w = world.borrow();
                     let mut g = geometry.borrow_mut();
                     g.on_chunk(&w, pos);
+                    // The chunk brought its ground with it.
+                    if let Some(chunk) = w.chunk(pos) {
+                        player.borrow_mut().on_chunk(pos, chunk);
+                    }
                 }
                 *drawn.borrow_mut() = geometry.borrow().chunks();
                 log(&format!(
@@ -396,8 +441,11 @@ fn wire_input(canvas: &HtmlCanvasElement, input: &Rc<RefCell<Input>>) {
             "KeyS" => keys.back = down,
             "KeyA" => keys.left = down,
             "KeyD" => keys.right = down,
-            "Space" => keys.up = down,
-            "ShiftLeft" | "ShiftRight" => keys.down = down,
+            // Space jumps and Shift sprints: the player has a body
+            // now, so the keys that used to fly the camera up and down
+            // have a job of their own.
+            "Space" => keys.jump = down,
+            "ShiftLeft" | "ShiftRight" => keys.sprint = down,
             _ => {}
         }
     };
@@ -462,6 +510,7 @@ fn loop_frames(
     world: Rc<RefCell<ClientWorld>>,
     geometry: Rc<RefCell<Geometry>>,
     drawn: Rc<RefCell<Vec<ChunkMesh>>>,
+    player: Rc<RefCell<LocalPlayer>>,
     plan: ChunkPlan,
     mut centre: ChunkPos,
     canvas: HtmlCanvasElement,
@@ -483,9 +532,36 @@ fn loop_frames(
         {
             let mut state = input.borrow_mut();
             let mut cam = camera.borrow_mut();
-            advance(&mut cam, &state, delta);
+            look(&mut cam, &state);
             state.mouse_dx = 0.0;
             state.mouse_dy = 0.0;
+        }
+
+        // The player walks. The camera is the player's eyes, so the
+        // camera cannot go where the player cannot — which is the
+        // whole difference between flying and walking.
+        {
+            let state = input.borrow();
+            let cam = camera.borrow();
+            player.borrow_mut().update(&state, &cam, delta);
+        }
+        {
+            let eye = player.borrow().eye();
+            let mut cam = camera.borrow_mut();
+            cam.position = glam::Vec3::new(eye[0], eye[1], eye[2]);
+        }
+
+        // Where the player is, on the page. A survival game tells you
+        // where you are, and it is also the only way to see from the
+        // outside that the player is walking rather than flying.
+        {
+            let feet = player.borrow().position();
+            if let Some(document) = web_sys::window().and_then(|w| w.document())
+                && let Some(where_) = document.get_element_by_id("where")
+            {
+                let text = format!("standing at {:.0}, {:.0}, {:.0}", feet[0], feet[1], feet[2]);
+                where_.set_inner_html(&text);
+            }
         }
 
         // The world follows the camera. When the camera crosses into
@@ -502,11 +578,18 @@ fn loop_frames(
                 centre = here;
                 let have: BTreeSet<ChunkPos> = world.borrow().positions().into_iter().collect();
                 for pos in plan.missing(centre, &have) {
-                    spawn_fetch(world.clone(), geometry.clone(), drawn.clone(), pos);
+                    spawn_fetch(
+                        world.clone(),
+                        geometry.clone(),
+                        drawn.clone(),
+                        player.clone(),
+                        pos,
+                    );
                 }
                 for pos in plan.droppable(centre, &have) {
                     world.borrow_mut().remove(pos);
                     geometry.borrow_mut().on_chunk_gone(pos);
+                    player.borrow_mut().on_chunk_gone(pos);
                     log(&format!("dropped the chunk at {}, {}", pos.x, pos.z));
                 }
                 if !plan.droppable(centre, &have).is_empty() {

@@ -130,6 +130,10 @@ pub struct Keys {
     pub right: bool,
     pub up: bool,
     pub down: bool,
+    /// Jump — the player goes up.
+    pub jump: bool,
+    /// Sprint — the player walks faster.
+    pub sprint: bool,
 }
 
 /// The input state: keys, and how far the mouse has moved.
@@ -179,12 +183,16 @@ impl Input {
     }
 }
 
-/// Move the camera for one frame.
-pub fn advance(camera: &mut Camera, input: &Input, delta_seconds: f32) {
+/// Turn the camera for one frame.
+///
+/// The camera used to *move* as well as turn, which is how a person
+/// ended up flying through solid rock. Now the player has a body, and
+/// the body is what moves: the camera only turns, and the player
+/// carries it.
+pub fn look(camera: &mut Camera, input: &Input) {
     let (yaw, pitch) = input.look(camera);
     camera.yaw += yaw;
     camera.pitch = (camera.pitch + pitch).clamp(-1.5, 1.5);
-    camera.position += input.movement(camera, delta_seconds);
 }
 
 #[cfg(test)]
@@ -235,29 +243,11 @@ mod tests {
     }
 
     #[test]
-    fn strafing_right_agrees_with_turning_right() {
-        // The two have to agree, or the controls feel backwards: turn
-        // right and the world slides left; strafe right and the world
-        // must slide left too.
-        let mut camera = Camera::looking_at(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0));
-        let right = camera.right();
-
-        let mut input = Input::default();
-        input.keys.right = true;
-        let before = camera.position;
-        advance(&mut camera, &input, 1.0);
-        let strafed = camera.position - before;
-
-        assert!(
-            strafed.dot(right) > 0.001,
-            "strafing right moved the camera {strafed:?}, which is not towards its right {right:?}"
-        );
-
-        // And the mouse: moving the mouse right must turn the camera
-        // towards the right it had BEFORE the turn — the right vector
-        // turns with the camera, so comparing the new forward to the
-        // new right would compare two perpendicular things and prove
-        // nothing.
+    fn the_mouse_turns_the_camera_towards_the_right() {
+        // Moving the mouse right must turn the camera towards the
+        // right it had BEFORE the turn — the right vector turns with
+        // the camera, so comparing the new forward to the new right
+        // would compare two perpendicular things and prove nothing.
         let mut camera = Camera::looking_at(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0));
         let right_before = camera.right();
         // A frame, not a second: a second of mouse movement is twelve
@@ -266,27 +256,10 @@ mod tests {
             mouse_dx: 100.0,
             ..Input::default()
         };
-        advance(&mut camera, &input, 1.0 / 60.0);
+        look(&mut camera, &input);
         assert!(
             camera.forward().dot(right_before) > 0.001,
             "the mouse turned the camera away from its own right"
-        );
-    }
-
-    #[test]
-    fn walking_forward_moves_along_the_view() {
-        let camera = Camera::default();
-        let input = Input {
-            keys: Keys {
-                forward: true,
-                ..Keys::default()
-            },
-            ..Input::default()
-        };
-        let movement = input.movement(&camera, 1.0);
-        assert!(
-            (movement - camera.forward() * camera.settings.speed).length() < 0.001,
-            "forward did not move along the view"
         );
     }
 
@@ -298,7 +271,7 @@ mod tests {
             mouse_dx: 100.0,
             ..Input::default()
         };
-        advance(&mut camera, &input, 1.0);
+        look(&mut camera, &input);
         assert!(
             camera.yaw < before,
             "moving the mouse right turned the camera left"
@@ -312,7 +285,7 @@ mod tests {
             mouse_dy: -100_000.0,
             ..Input::default()
         };
-        advance(&mut camera, &input, 1.0);
+        look(&mut camera, &input);
         assert!(camera.pitch <= 1.5 && camera.pitch >= -1.5);
     }
 

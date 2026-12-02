@@ -334,7 +334,7 @@ or by a test, so it cannot silently rot:
   is Rust compiled to `wasm32-unknown-unknown` (a 902 KB debug module and
   31 KB of glue), served by the Rust server over HTTP; the mesher, the camera, the
   wire format and the world are ordinary Rust and are tested natively
-  (**110 tests pass**).
+  (**116 tests pass**).
 - **The client receives the world; it does not generate it.** One chunk is
   **4,727 bytes** on the wire — run-length encoded from 32,768 blocks — and
   meshes to **2,684 faces / 10,736 vertices**. The client's chunk has a
@@ -349,6 +349,17 @@ or by a test, so it cannot silently rot:
   visible line of wrong light along every chunk border (7,894 pixels of
   difference in one frame), and the regression test that guards it lives in
   the suite.
+- **The player has a body, and the body stops.** The player is a Rapier
+  capsule in `western-sim` — the crate that compiles to both native and
+  wasm, so the client's prediction and the server's simulation are the
+  same code. Measured in the browser: the player **walks at 3.4 blocks
+  a second and sprints at 4.7**, jumps and lands where it started, and
+  **walked into the foot of a step and stopped dead** while the key was
+  still held — it cannot walk through rock. The proof that the
+  mechanism is what stops it: with the wall's colliders removed, the
+  test reports *the player walked through the wall to x=18.3*, and the
+  ground's colliders removed, the landing and the jump fail. Both are
+  permanent tests now.
 - **The ground is continuous across chunk borders.** The generator treats
   the world as one landscape, not a grid of islands: the ground at the
   eastern edge of a chunk meets the ground at the western edge of the next
@@ -446,9 +457,11 @@ A second *player*, session management, chat and social are later. The
       shadow are computed across it (**D26**). *Measured: 34 chunks live
       at once, 51 fps under software rendering; the horizon is still a
       hard edge where the world stops, because there is no fog yet.*
-- [~] Walk, sprint, jump, collide, and look around with mouse look
-      (**walk and look work**; there is no collision yet — the camera
-      flies, and the Rapier player controller is still to come)
+- [x] Walk, sprint, jump, collide, and look around with mouse look
+      (**D27** — the player is a body and the camera is its eyes: the
+      player walks, sprints, jumps, lands, and stops at the foot of a
+      step. *The server does not own the player yet: this is a
+      prediction with nothing to reconcile against.*)
 - [ ] Break and place blocks
 - [ ] Reload the page — the world is **still there** (server-side persistence)
 - [ ] A **western town** generates and *reads as a western town*: a street
@@ -901,6 +914,38 @@ rebuilt whenever anything changed (the whole world's geometry would be copied
 and re-uploaded on every chunk arrival); per-chunk lighting that stops at
 the border; a fog or a skybox to hide the seam instead of fixing it.
 
+**D27 — 2026-12-01 — The player has a body, and the body is the camera.**
+The camera used to be a free-flying eye: it went through rock, and Kyle
+noticed within a minute of playing ("Also i wasn't walking, i was
+flying"). The fix is not "add collision to the camera" — it is **the
+player is a body, and the camera is the player's eyes**. Three decisions
+follow. First, **the player lives in `western-sim`, not in the client**:
+it is a Rapier capsule in the crate that compiles to both native and
+wasm, so the client's prediction and the server's authoritative
+simulation are the *same code* (D12's reason for choosing Rapier).
+Second, **the ground is physics**: every column of every chunk becomes
+a fixed cuboid, and a chunk that arrives brings its ground with it and
+a chunk that goes takes its ground away. Third, **the walk is
+responsive because the horizontal velocity is set outright** and the
+vertical is left to gravity — the way a walking character controller
+does it, and the reason the ground feels like the ground rather than
+like a boat.
+The honest state: the server does **not** own the player yet. The
+client's copy is a prediction with nothing to reconcile against, so the
+architecture check "the client holds no authoritative state" stays
+**unticked**. The next slice is the server's authoritative simulation
+and the reconciliation; until then this is a player-shaped prediction,
+not a networked player. Measured in the browser: the player walks at
+**3.4 blocks a second** and sprints at **4.7**, jumps about a block and
+a half, lands where it started, and **stops dead at the foot of a step**
+— it cannot walk through rock. Rejected: a swept-AABB collision in the
+client (it would be a second physics implementation, and the prediction
+would stop matching the server); a kinematic character controller
+(Rapier's, in 0.36, is a shape-cast against a query pipeline — the
+dynamic capsule is simpler and behaves like the game we want);
+collision on the camera (a camera with a body is a player with no
+head).
+
 **D20 — 2026-12-01 — The terrain is proved by a headless render, and its
 colours are measured rather than judged.**
 `asset-gen render-terrain` renders a 44×44-column region isometrically in
@@ -969,6 +1014,28 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-01 — The player has a body.**
+- The camera no longer flies. The player is a Rapier capsule in
+  `western-sim` — the crate that builds to both native and wasm — and
+  the camera is the player's eyes. Every chunk that arrives brings its
+  ground with it; every chunk that goes takes its ground away.
+- **Measured in the browser:** the player walks at **3.4 blocks a
+  second** and sprints at **4.7**, jumps about a block and a half and
+  lands where it started, and **stopped dead at the foot of a step
+  with the key still held** — it cannot walk through rock.
+- **Proved by negative control:** with the wall's colliders removed,
+  the test says *the player walked through the wall to x=18.3*; with the
+  ground's removed, the landing and the jump fail. Both are permanent
+  tests now.
+- The physics runs at a **fixed step** whatever the frame rate is, so a
+  player walks at the same speed on a slow machine and a fast one.
+- **The honest gap:** the server does not own the player yet. The
+  client's copy is a prediction with nothing to reconcile against, so
+  the "client holds no authoritative state" check stays unticked. The
+  next slice is the server's authoritative simulation and the
+  reconciliation.
+- **D27** records the decisions. 116 tests pass; fmt and clippy clean.
 
 **2026-12-01 — The world streams: more than one chunk, and no seam.**
 - Kyle approved PR #6 ("Nice! Approved the PR. What's next?") and reported

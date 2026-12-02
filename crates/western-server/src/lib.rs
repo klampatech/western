@@ -10,6 +10,7 @@ pub mod persist;
 pub mod player;
 pub mod serve;
 pub mod session;
+pub mod town;
 pub mod world;
 
 pub use persist::{EditLog, StoreError, StoredEdit};

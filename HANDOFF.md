@@ -19,7 +19,262 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 
 ---
 
-## ⚠️ CURRENT STATE — 2026-12-02 (PR #18 — the world is a file now)
+## ⚠️ CURRENT STATE — 2026-12-02 (PR #19 — there is a town on it)
+
+**Phase:** 0 — proof. **The world has a town on it.** The country is
+still generated and the edits are still written down (**D35**), and now
+a chunk carries a **second channel**: a list of **detail boxes** that
+are not voxels, which the mesher turns into extra quads. The first town
+is **hand-authored** — a street with its plots fronting it, hitching
+posts, a water tower and a telegraph line (**D36**) — because D31's
+order is that the town is built by hand *before* anything that varies
+it is written, and the spec's named failure mode is a generator that
+produces noise rather than a town.
+**Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
+**Dev server:** `http://100.95.111.112:8099/` — the server serves the
+**release** client by default (`--client-profile debug` for the slow
+one). A debug wasm meshes a chunk seven times slower, and the mesher
+runs on the browser's main thread, so the dev server used to freeze for
+half a second after every edit.
+**World file:** `.world/edits.wed` by default — see **"How to pick
+this up"**, because the file on disk right now holds the **99 edits
+from the proof**, and there is a pit in the country because of it.
+**The town:** planted at the start, on the flat bench between two dry
+washes at **x 34..52, z −27..−5**. The street runs north–south down
+**x = 43**, and the town is on the **east** side of it. `--no-town`
+takes it away; that is the control.
+**Canonical spec:** `docs/SPEC.md` (**D36** added; §7 and §8 updated)
+
+### What landed (PR #19)
+
+- **The second channel.** `western_core::protocol::DetailBox` is new: a
+  centre, a size, a material and a turn — thirty bytes on the wire.
+  The chunk wire format gains a section after the runs, and the
+  **run-length-encoded voxel payload is untouched**: it is still the
+  world. The mesher (`crates/western-client/src/mesher.rs`) turns the
+  boxes into extra quads in the *same* mesh, so the renderer does not
+  know or care which is which.
+- **A detail box's material is a block id, not a tile.** The client
+  resolves it through the same block table and atlas manifest a voxel
+  face uses, so a detail box and a block of the same material show the
+  same texture — including the per-position variant. One code path
+  draws a town and a dropped barrel.
+- **A face is divided into cells of at most one block.** A whole-block
+  cell shows the whole tile, so the material repeats once a block
+  rather than being stretched down the face; a smaller cell shows the
+  part of the tile that fits, at the tile's own scale — so the edge of
+  a board a fifth of a block thick shows a fifth of the tile's height.
+- **The town is data, and it is written by hand.**
+  `crates/western-server/src/town.rs` is new: a `Piece` (centre, size,
+  material, and what the weather does to it), a `Building` (a list of
+  pieces in the building's own frame), and a list of **placements**.
+  The blueprint format is **boxes at more than one scale** — the
+  general store is 8 blocks wide, a window frame is a fifth of a block,
+  a telegraph wire a sixteenth.
+- **The town stands on the ground that is actually there.** Each
+  building's base is the surface under its own middle, so the town sits
+  on the country rather than floating over it.
+- **The main street is on the east side of the road.** The sun is in
+  the west, so a shopfront that faces west is lit and one that faces
+  east is in the shade. The general store, the saloon and the stable —
+  the ones with signs and painted boards — are on the lit side. This
+  was decided by **looking at the picture**, not by reading a rule.
+- **Wear is geometry, not a texture.** A piece can be **gone** (a sign
+  that has fallen) or **patched** (a board over the tin). The weather is
+  stamped per building from the world's seed and the building's name,
+  with the **same generator the terrain uses**
+  (`western_world::terrain::Rng`, now public), so the same world gives
+  the same weathering every time the server starts.
+- **A box that crosses a chunk boundary goes in every chunk it
+  touches.** A street is longer than a chunk, and a box that belonged
+  to one chunk alone would vanish the moment that chunk went out of
+  range. The copies are the same geometry in the same place, so the
+  second copy loses the depth test and nothing is drawn twice.
+
+### What was verified, and how
+
+- **Native:** `cargo fmt --all --check` clean, `cargo clippy --workspace
+  --all-targets -- -D warnings` clean, `cargo test --workspace` — **220
+  pass, 0 fail** (210 before this change).
+- **Over the wire:** the town puts **169 detail boxes** into the
+  world's five chunks; the `--no-town` control puts **none**. Each
+  chunk grows by exactly **thirty bytes a box**: chunk (2,−2) from
+  1,931 to 3,851 (64 boxes), chunk (2,−1) from 2,641 to 4,981 (78),
+  chunk (3,−1) from 2,903 to 3,233 (11), chunk (3,−2) from 2,261 to
+  2,531 (9), chunk (2,0) from 2,201 to 2,411 (7).
+- **In the browser, the town is a picture and the control is not.** Two
+  servers of the same country — one with the town, one with
+  `--no-town` — and the same camera
+  (`?cam=43,26,-6&look=43,25,-22`). The strong difference (channel
+  delta > 60) is **303,059 pixels** in the band above the log overlay.
+  The difference is a picture of a street and nothing else: the mesa,
+  the sky and the ground around it are untouched. The pictures are in
+  `docs/proofs/`.
+- **The weathering is visible in the wire.** The general store's sign
+  and the sheriff's sign are **gone**; the assay office's sign and the
+  saloon's are not. Three roofs carry a patch of another material. The
+  same seed gives the same town: the server was restarted and the
+  weathering did not move.
+- **A defect was caught by looking at a picture.** The first layout put
+  the general store, the saloon and the stable on the **west** side of
+  the street, which is the side the sun is not on: their shopfronts
+  came out almost black. The town was moved to the east side and the
+  shopfronts read. Nothing in the code was wrong; the picture was.
+- **A second defect was caught by the wire.** The street is 28 blocks
+  long and its box was in the chunk at its middle, so it was drawn
+  only when *that* chunk was loaded. It now goes in every chunk it
+  touches.
+
+### Unverified / not done
+
+- **The generator that varies the town does not exist.** The town is
+  placed by hand and that is deliberate, but it is half of D31's rule
+  1 and the half the spec's failure condition is about.
+- **Detail boxes cast no shadows and have no ambient occlusion.** They
+  are not made of cells in a grid, so there are no corners to darken
+  and nothing to cast. A building therefore does not shade the street
+  beside it.
+- **A face whose extent is not a whole number of blocks shows a cut of
+  the tile** rather than a perfect repeat. The window frames are whole
+  numbers of blocks on purpose; a quarter-block trim would show a
+  quarter of the tile.
+- **The town is placed, not found.** It is on the flat bench between
+  two washes because that ground is flat; there is no rule yet that
+  says where a town goes, and the site would move if the terrain
+  generator changed.
+- **The world's edits are not versioned and not shared.** Two servers
+  each have their own file; there is no way to merge them.
+- **The client's prediction still leads the server by ~0.3 s** (20–40
+  inputs in flight) over plain HTTP on a software-rendered browser. That
+  is the transport's latency, and it shrinks when the transport changes;
+  it is *not* a divergence — the two agree at the same input.
+- **WebTransport** — not started. **Horse, NPC, sky, headless CI
+  playtest** — not started.
+
+### Playtest status
+
+**A human can stand in a frontier street.** Walk down it: the road is
+dirt, the shopfronts on one side are lit and the other side is in the
+violet shade, the telegraph line runs down the kerb with the wire
+between the poles, and the water tower is at the north end. The
+picture was judged by looking at it and measured against the
+`--no-town` control, so the town is the difference and nothing else.
+
+### The ONE next task
+
+> **Write the thing that varies the town.**
+
+D31 settled the shape of this, so the next session does not re-decide
+it. The town is hand-authored and it reads; what is missing is the
+**generator** — the layout grammar and the structure templates that
+turn *a* town into *towns*: the main street axis, the plots fronting
+it, the hitching posts, the telegraph line, and the building types
+beyond the frontier street (the mine headframe, the ore claims and the
+rail spur are Phase 1).
+
+The failure mode the spec names is *"if the town generator produces
+noise rather than a town, Phase 0 has failed regardless of what else
+works"*, so the generator has to produce **towns, not noise**. The
+hand-authored town is the thing it has to match: it is the reference
+picture, and the grammar's job is to place that street somewhere else
+on different ground and have it read the same way.
+
+Two things the generator must respect, both learned here: the buildings
+stand on **the ground that is actually there** (each one on the surface
+under its own middle), and the **shopfronts face the sun** — the sun is
+in the west, so the lit side of the street is the east side.
+
+**Do not** start the horse, the NPC, the sky, WebTransport, or the
+headless CI playtest. One task.
+
+### How to pick this up
+
+1. `git checkout main && git pull` — `main` carries the server
+   authority (#12), the diagnostic switches (#13), the art direction
+   (#14), the server-owned edits with the collision and arch fixes
+   (#15), the decisions order (#16), the handoff fix (#17), **the
+   persistence work (#18)** and **the town (#19)**. **This file is
+   current on `main`.**
+2. `bash tools/build-client.sh`, then
+   `cargo run -p western-server -- --serve --addr 0.0.0.0:8099`.
+   The dev server re-reads client files per request, so a **client**
+   rebuild needs no restart — but a rebuild of the **server** does, because
+   a long-running process holds the code it was started with. A rebuilt
+   server binary shows as `(deleted)` under `ps -eo pid,lstart,cmd`.
+3. **The world file is `.world/edits.wed`, and it is not empty.** It
+   holds the **99 edits from the proof**, so there is a pit at
+   `x 10..13, z 10..13` and a notch at `5,31,7` in the country the
+   town stands in. Move it aside or delete it for a clean world:
+   `rm -rf .world`. `--world <path>` puts it elsewhere and
+   `--no-world` turns persistence off entirely (that is the pre-D35
+   behaviour, and it is the right one for a throwaway experiment).
+4. **The town is planted by default.** `--no-town` takes it away and
+   gives the country back; that is the control the proof pictures were
+   taken against.
+5. **Hash the served wasm against the file on disk** before trusting
+   any capture. A stale served build looks exactly like a current one,
+   and it has silently invalidated two before/after comparisons in this
+   project already. A rebuild of the current commit on 2026-12-02
+   hashed `2628b9c559faadb2729165d45971577979e8d7c6e031d752a1d3c843a95832ac`,
+   and that is what the server was serving.
+6. **A hidden tab's `requestAnimationFrame` does not run.** A second
+   browser tab that is not the visible one gets no frames, so its
+   client produces no inputs and its player does not move. Use a
+   *separate browser session* per client, and `Target.activateTarget`
+   on the tab you want visible.
+7. **A player who reloads the page leaves a ghost.** The server keeps
+   a player until it is restarted, so a second capture of the same view
+   has a figure standing in it. Restart the server between captures.
+8. The diagnostic switches, all in the URL: `?desync=3` (the server
+   publishes a lie), `?reconcile=0` (the client ignores the server),
+   `?others=0` (the client does not draw the other players),
+   `?cam=x,y,z&look=x,y,z` (the camera anywhere), `?debug=1|2|3`,
+   `?fog=0`.
+
+### Settled since the last handoff
+
+- **A chunk grows a second channel, and the first town is built by hand
+  (D36).** The chunk wire format gains a list of detail boxes after the
+  runs; the voxel payload is untouched. The mesher turns them into extra
+  quads in the same mesh. A face is divided into cells of at most one
+  block, so the material repeats once a block and a thin board shows a
+  thin slice of the tile. The town is hand-authored and stands on the
+  ground that is actually there; its shopfronts face the sun; its wear
+  is geometry stamped from the world's seed with the terrain's own
+  generator. Rejected, with reasons, in the spec: a voxel-bitmap
+  template format (it cannot express the scale hierarchy), sub-voxel
+  geometry *inside* the voxel grid (it would break the wire format and
+  the mesher for no gain), weathering as a texture, and writing the
+  generator first.
+- **The world is a file, not a memory (D35).** The edits are written
+  down as they are made and read back when the server starts; the
+  ground is still generated; the log is a delta against the generator,
+  so it survives a change to the terrain; a file from another world is
+  refused rather than mixed in; and an edit that cannot be written down
+  is not an edit. Rejected, with reasons, in the spec: saving whole
+  chunks (they go stale when the generator changes), a database, and
+  caching chunks on the client (the client owns nothing, D24).
+
+### Still open
+
+- **The sky** — the haze is done (**D28**); the sky *behind* the world is
+  still a flat teal. A gradient, a sun, a horizon band: none blocked,
+  none next.
+- **The character** — the open question, and where Blender/MCP becomes
+  necessary (**D21**). The renders proved a negative prompt cannot fix
+  a square-headed minifig; this needs a three-way prototype.
+- **Props** — the detail-box channel is where they live (**D31**), and
+  the town brings the first ones: hitching posts, a water tower, a
+  telegraph line. **Lantern, barrel and the rest are not built.**
+- **WebGPU** — the second backend behind the `Renderer` trait (**D23**).
+  Not a game milestone; a technical parity one.
+
+### Blockers / waiting on
+
+- **Nothing is blocked.**
+
+---
+## ⚠️ SUPERSEDED — 2026-12-02 (after PR #18 — the world is a file)
 
 **Phase:** 0 — proof. **The world survives the server.** The server
 writes its edits down as it makes them and reads them back when it

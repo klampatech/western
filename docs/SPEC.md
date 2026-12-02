@@ -339,6 +339,17 @@ or by a test, so it cannot silently rot:
   **4,727 bytes** on the wire — run-length encoded from 32,768 blocks — and
   meshes to **2,684 faces / 10,736 vertices**. The client's chunk has a
   baked light range of **0.074 to 0.850**.
+- **A chunk carries a second channel, and there is a town on it.** The
+  voxel payload is still the world — a palette plus run-length encoding,
+  the dull format **D24** chose — and after it a chunk now carries a
+  list of **detail boxes**: a centre, a size, a material and a turn,
+  thirty bytes each. The mesher turns them into extra quads in the
+  same mesh, so the renderer does not know or care which is which, and
+  the boxes are what a town is made of. The first town is
+  **hand-authored** — a street, its plots, hitching posts, a water
+  tower and a telegraph line — and it stands on the ground that is
+  actually there. **169 boxes** over five chunks, measured against a
+  `--no-town` control that has none.
 - **The world is bigger than one chunk, and the seam is invisible.** The
   server generates any chunk on demand and caches it; the client keeps a
   square of chunks around the camera (5×5 wanted, one ring more kept) and
@@ -523,6 +534,12 @@ A second *player*, session management, chat and social are later. The
       else. The pictures are in `docs/proofs/`.*)
 - [ ] A **western town** generates and *reads as a western town*: a street
       axis, buildings fronting it, a hitching post, a water tower
+      (**D36** — the town now *reads*: it is hand-authored, on a street
+      axis, with the shopfronts fronting it, hitching posts, a water
+      tower and a telegraph line, and the proof pictures are in
+      `docs/proofs/`. What is **not** done is the half that says
+      *generates* — the generator that varies this town does not exist
+      yet, which is D31's own order: the town is built by hand first.)
 - [ ] **Ride a horse**
 - [ ] One NPC walks a daily schedule
 - [x] Concept art exists for the art direction and **one direction is
@@ -789,6 +806,92 @@ region. In the browser, the persisted arm and the control arm differ
 by **112,347 pixels** of strong difference against a **166-pixel** noise
 floor from a baseline pair, and the difference is a picture of the hole
 and nothing else.
+
+**D36 — 2026-12-02 — A chunk grows a second channel, and the first town is built by hand.**
+A chunk is **one block per cell**, and the mesher emits one quad per
+face. That is a fine way to draw ground and a hopeless way to draw a
+town: a window frame is a fifth of a block, a telegraph wire is a
+sixteenth, and a voxel bitmap cannot say "a fifth of a block" at all.
+So a chunk grows a **second channel** — a list of **detail boxes**
+(centre, size, material, rotation) that the mesher turns into extra
+quads. The voxel payload is untouched: the run-length encoding is
+still the world, and the wire format gains a section after the runs.
+The boxes ride beside the world, not inside it.
+
+**A detail box's material is a block id, not a tile.** The client
+resolves it through the same block table and atlas manifest a voxel
+face uses, so a detail box and a block of the same material show the
+same texture — including the per-position variant the manifest picks.
+One code path draws a town and a dropped barrel.
+
+**A box's face is divided into cells of at most one block.** A
+whole-block cell shows the whole tile, so the material repeats once a
+block rather than being stretched down the face. A smaller cell shows
+the part of the tile that fits, at the tile's own scale — so the edge
+of a board a fifth of a block thick shows a fifth of the tile's height,
+which is what the edge of a board looks like.
+
+**The town is assembled by hand, before anything that varies it.**
+This is **D31**'s own order, and it is the order the risk demands: the
+town is the single highest-risk item in the project, and a generator
+whose output you do not know cannot be debugged. So the buildings are
+data — a list of pieces in a building's own frame — and the blueprint
+format is **boxes at more than one scale**, not a voxel bitmap. The
+first town is a street with its plots fronting it, hitching posts, a
+water tower and a telegraph line, and it is looked at in the browser
+and fixed, and only then does the thing that varies it get written.
+
+**The buildings stand on the ground that is actually there.** Each
+building's base is the surface under its own middle, so the town sits
+on the country rather than floating over it. And the main street is on
+the **east** side of the road, because the sun is in the west and a
+shopfront that faces west is lit: the general store, the saloon and
+the stable are the ones with signs and painted boards, and their faces
+are the ones you can read.
+
+**Wear is a generation step, not a texture.** Rule 5 wants everything
+weathered, and no texture can give you a missing plank or a patched
+roof. So the weathering is geometry: a piece that is **gone** (a sign
+that has fallen) or a piece with another material **laid over it** (a
+board over the tin). The weather is stamped per building from the
+world's seed and the building's name, with the **same generator the
+terrain uses**, so the same world gives the same weathering every time
+the server starts. The town is not a different town each morning.
+
+**A box that crosses a chunk boundary goes in every chunk it
+touches.** A street is longer than a chunk, and a box that belonged to
+one chunk alone would vanish the moment that chunk went out of range.
+The copies are the same geometry in the same place, so the second copy
+loses the depth test against the first and nothing is drawn twice.
+
+Rejected: a voxel-bitmap template format (it cannot express the scale
+hierarchy, and it cannot be edited at the window frame); putting
+sub-voxel geometry *into* the voxel grid (it would break the chunk
+wire format and the mesher for no gain, when detail boxes ride
+alongside instead); weathering as a texture (a missing plank is not a
+pixel); writing the generator first (the failure mode the spec names);
+a town placed by the generator rather than by hand.
+
+What it does **not** do: detail boxes cast **no shadows** and have
+**no ambient occlusion** — they are not made of cells in a grid, so
+there are no corners to darken and nothing to cast; a face whose
+extent is not a whole number of blocks shows a **cut** of the tile
+rather than a perfect repeat; and the generator that varies this town
+does not exist yet, which is the next thing and is D31's own order.
+
+Verified: the town puts **169 detail boxes** into the world's five
+chunks, where the control server puts **none**, and each chunk grows
+by exactly **thirty bytes a box** — chunk (2,−2) from 1,931 to 3,851
+(64 boxes), chunk (2,−1) from 2,641 to 4,981 (78), chunk (3,−1) from
+2,903 to 3,233 (11), chunk (3,−2) from 2,261 to 2,531 (9), chunk (2,0)
+from 2,201 to 2,411 (7). In the browser, the town and the control —
+the same camera, the same ground, the town taken away with
+`--no-town` — differ by **303,059 pixels** of strong difference in the
+band above the log overlay, and the difference is a picture of a
+street. The weathering is visible in the wire: the general store's
+sign and the sheriff's sign are **gone**, the assay office's sign and
+the saloon's are not; three roofs carry a patch of another material.
+The pictures are in `docs/proofs/`.
 
 **D1 — 2026-12-01 — The deliverable is a game, not an engine.**
 Kyle chose one great western survival crafting game over a reusable voxel
@@ -1466,6 +1569,36 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-02 — A chunk grows a second channel, and there is a town on it (D36).**
+- **The channel.** A chunk is one block per cell and the mesher emits one
+  quad per face, so a town could not be drawn: a window frame is a fifth
+  of a block and a telegraph wire a sixteenth. A chunk now carries a
+  **second channel** — a list of detail boxes (centre, size, material,
+  rotation) that the mesher turns into extra quads. The voxel payload is
+  untouched; the wire format gains a section after the runs.
+- **The town is hand-authored**, which is D31's own order and the order
+  the risk demands: a street, its plots fronting it, hitching posts, a
+  water tower and a telegraph line, all written as **boxes at more than
+  one scale**. It was looked at in the browser and fixed — the main
+  street moved to the east side of the road, because the sun is in the
+  west and a shopfront that faces west is lit.
+- **The buildings stand on the ground that is actually there**, each one
+  on the surface under its own middle.
+- **Wear is geometry, not a texture.** A piece can be **gone** (a sign
+  that has fallen) or **patched** (a board over the tin), stamped per
+  building from the world's seed with the terrain's own generator, so
+  the same world gives the same weathering every time.
+- **A box that crosses a chunk boundary goes in every chunk it
+  touches** — a street is longer than a chunk, and a box that belonged
+  to one chunk alone would vanish when that chunk went out of range.
+- **Verified**: 169 detail boxes over five chunks against none in the
+  control, thirty bytes a box on the wire exactly, and 303,059 pixels
+  of strong difference in the browser against the `--no-town` control —
+  the difference is a picture of a street. Pictures in `docs/proofs/`.
+- **Not done**: the generator that varies this town. That is the next
+  thing, and it is the half of D31's rule 1 that is about a *generator*
+  rather than about a town.
 
 **2026-12-02 — The world is a file, not a memory (D35).**
 - **The edits are written down.** The world is generated, so the only

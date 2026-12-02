@@ -163,7 +163,15 @@ WebTransport. One task.
 - **The art direction** — the direction has to be chosen from the
   concept art before content production, because the direction changes
   the asset pipeline and the pipeline is expensive to build twice.
-  **Waiting on Kyle.** Recommendation on the table: *strata canyon town*.
+  **Waiting on Kyle.** Recommendation on the table: *strata canyon town*
+  (reading 09). **The renders are saved and tracked in git** —
+  `concept-art/concepts/*.png` are the nine at 1280×720,
+  `concept-art/_shortlist.png` is a Discord-sized three-up (1156×1280),
+  `concept-art/_contact-sheet-chat.png` is all nine, and
+  `docs/ART-DIRECTION.md` is the write-up. *Show Kyle the sheets
+  rather than describing them:* on 2026-12-02 he asked where the images
+  were, because they had never been posted to Discord — they had been
+  generated, committed, and then left sitting on his disk.
 - **The character** — the open question, and where Blender/MCP becomes
   necessary (**D21**). The renders proved a negative prompt cannot fix
   a square-headed minifig; this needs a three-way prototype.

@@ -19,7 +19,7 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 
 ---
 
-## ⚠️ CURRENT STATE — 2026-12-02 (after PRs #12, #13, #14, #15 — all merged)
+## ⚠️ CURRENT STATE — 2026-12-02 (after PRs #12–#16 — all merged)
 
 **Phase:** 0 — proof. **The server owns the player and the edits now,
 and the client reconciles against it.** The spec's "the client holds no
@@ -35,6 +35,34 @@ one). A debug wasm meshes a chunk seven times slower, and the mesher
 runs on the browser's main thread, so the dev server used to freeze for
 half a second after every edit.
 **Canonical spec:** `docs/SPEC.md` (**D30–D34** added; §7 and §8 updated)
+
+### Verified on 2026-12-02, after the last merge
+
+- **199 tests pass** on `main` at `42c66c3`, `cargo fmt --all --check`
+  clean, `cargo clippy --workspace --all-targets -D warnings` clean,
+  and all three CI jobs green on the push.
+- **The arch works on the fresh build.** A floating block was placed at
+  `8,34,10` by one client; another client walked from `8,31,12` to
+  `8,26,1` — straight through the block's column, in the browser and
+  through the server's own wire protocol. The block is at y=34; the
+  player walked at y=26. Air under a floating block is air.
+- **The dev server was restarted** on the current build, because the one
+  that was running had been serving a build from before the collision
+  fix.
+
+### Merged, in stack order (2026-12-02)
+
+| PR | What it landed | Merge commit |
+|---|---|---|
+| #12 | The server owns the player, and the client reconciles against it | `e428af7` |
+| #13 | The diagnostic switches are a family, and they are tested | `fb0487c` |
+| #14 | The art direction is chosen, and the town has a shape (D31) | `be5466e` |
+| #15 | The server owns the edits, and the ground follows them (D32–D34) | `f874b2d` |
+| #16 | The decisions log reads newest-first again | `42c66c3` |
+
+Kyle approved all five by tapping Approve (empty-body reviews, authored
+by the app) and the agent merged them in stack order, each merged tree
+verified byte-identical to the tree that was approved.
 
 ### What landed (PR #12 — **merged** into `main` as `e428af7`)
 
@@ -136,11 +164,8 @@ edited?" before it generates, and the page reload shows the same hole
 where you left it. The proof: break a block, reload, and the hole is
 still there — in the server's copy, and in a second client's copy.
 
-Do not start the town, the detail boxes, the sky, the horse, the NPC, or
-WebTransport. One task.
-
-**Do not** start persistence, the town, the horse, the NPC, or
-WebTransport. One task.
+**Do not** start the town, the detail boxes, the sky, the horse, the
+NPC, or WebTransport. One task.
 
 **What D31 settled for the road after this one** (so the next session does
 not re-decide it): the art direction is **09, *strata canyon town***, the
@@ -155,16 +180,23 @@ format change, so do them together.
 
 1. `git checkout main && git pull` — `main` carries the server
    authority (#12), the diagnostic switches (#13), the art direction
-   (#14), and the server-owned edits with the collision and arch fixes
-   (#15). **This file is current on `main`.**
+   (#14), the server-owned edits with the collision and arch fixes
+   (#15), and the spec's decision order (#16). **This file is current on
+   `main`.**
 2. `bash tools/build-client.sh`, then
    `cargo run -p western-server -- --serve --addr 0.0.0.0:8099`.
    The dev server re-reads client files per request and caches the
-   world, so a client rebuild needs no restart.
+   world, so a client rebuild needs no restart. **On 2026-12-02 the
+   server was left running on `0.0.0.0:8099`, built from `main`** — if
+   it is gone, start it again.
 3. **Hash the served wasm against the file on disk** before trusting
    any capture. A stale served build looks exactly like a current one,
    and it has silently invalidated two before/after comparisons in this
-   project already.
+   project already. **Check the server binary too:** a long-running
+   process holds the code it was started with, so a rebuild does *not*
+   change what it serves — only a restart does. On 2026-12-02 the
+   server was found serving a build from before the collision fix, with
+   the binary deleted out from under it.
 4. **A hidden tab's `requestAnimationFrame` does not run.** A second
    browser tab that is not the visible one gets no frames, so its
    client produces no inputs and its player does not move. Use a
@@ -226,10 +258,6 @@ world dissolves into the sky.**
 | #8 | The player has a body, and the camera is its eyes | `3482e05` |
 | #9 | The far country washes toward the sky | `da9e14c` |
 | #10 | The handoff, and D29 (the transport decision) | `ba58687` |
-| #12 | The server owns the player, and the client reconciles against it | `e428af7` |
-| #13 | The diagnostic switches are a family, and they are tested | `fb0487c` |
-| #14 | The art direction is chosen, and the town has a shape (D31) | `be5466e` |
-| #15 | The server owns the edits, and the ground follows them (D32–D34) | `f874b2d` |
 
 Kyle approved all three by tapping Approve (empty-body reviews, authored
 by the app) and the agent merged them in stack order, each merged tree

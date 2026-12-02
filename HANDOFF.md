@@ -25,7 +25,7 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 bigger than one chunk.**
 **Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
 **Canonical spec:** `docs/SPEC.md` (**D23–D26** added)
-**Code written:** five crates, **110 passing tests**, `cargo fmt` and
+**Code written:** five crates, **116 passing tests**, `cargo fmt` and
 `clippy -D warnings` clean, the client builds to wasm, and **a browser
 window shows the mesa country with the camera in it — and the country
 keeps going to the horizon in every direction.**
@@ -64,10 +64,28 @@ exactly like a current one.
 `?debug=1|2|3` shows the atlas, the light and the texture coordinates.
 `?cam=x,y,z&look=x,y,z` puts the camera anywhere.
 
+### The player has a body (D27)
+
+- The player is a **Rapier capsule in `western-sim`** — the crate that
+  builds to both native and wasm, so the client's prediction and the
+  server's simulation are the same code. The camera is the player's
+  eyes; the camera no longer flies.
+- Every chunk that arrives brings its **ground** with it (one fixed
+  collider per column); every chunk that goes takes its ground away.
+- The walk is responsive because the **horizontal velocity is set
+  outright** and the vertical is left to gravity.
+- Measured in the browser: **walks at 3.4 blocks a second, sprints at
+  4.7**, jumps, lands, and **stops dead at the foot of a step** — it
+  cannot walk through rock. Negative control: with the wall's
+  colliders removed, the test reports *the player walked through the
+  wall to x=18.3*.
+- The physics runs at a **fixed step**, so the speed does not depend on
+  the frame rate.
+
 ### What does not exist
 
-**No town, no block editing, no collision, no persistence, no netcode, no
-character.** The camera flies through rock. There is no second player.
+**No town, no block editing, no persistence, no netcode, no character.**
+The camera flies through rock. There is no second player.
 The world **stops in a hard line** at the edge of the loaded chunks —
 there is no fog yet, so the horizon is a cut rather than a distance
 (the fog model is the open question the streamed world just forced).

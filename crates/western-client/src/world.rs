@@ -71,6 +71,11 @@ impl ClientWorld {
         self.chunks.remove(&pos);
     }
 
+    /// The chunk at a position, if the client has it.
+    pub fn chunk(&self, pos: ChunkPos) -> Option<&Chunk> {
+        self.chunks.get(&pos)
+    }
+
     /// Does the client have this chunk?
     pub fn has(&self, pos: ChunkPos) -> bool {
         self.chunks.contains_key(&pos)

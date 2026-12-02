@@ -15,8 +15,48 @@ use rapier3d::prelude::{
     ColliderBuilder, PhysicsWorld as RapierWorld, RigidBodyBuilder, RigidBodyHandle, Vector,
 };
 
+use western_world::chunk::{CHUNK_SIZE, Chunk, ChunkPos};
+
 /// A position or direction in simulation space.
 pub type Vec3 = [f32; 3];
+
+/// The ground of one chunk, as physics.
+pub struct Terrain {
+    /// Where the chunk is in the world.
+    pub pos: ChunkPos,
+    /// The height of each column, row by row: `x + z * CHUNK_SIZE`.
+    pub heights: Vec<f32>,
+}
+
+/// A terrain that has been put into a physics world, and can be taken
+/// out of it again.
+pub struct TerrainHandle {
+    body: RigidBodyHandle,
+    colliders: Vec<rapier3d::prelude::ColliderHandle>,
+}
+
+impl Terrain {
+    /// The ground of a chunk, from the blocks in it.
+    ///
+    /// The height of a column is the top of its highest solid block:
+    /// the player stands on the surface, and everything below it is
+    /// solid ground.
+    pub fn from_chunk(chunk: &Chunk) -> Terrain {
+        let mut heights = Vec::with_capacity(CHUNK_SIZE * CHUNK_SIZE);
+        for z in 0..CHUNK_SIZE {
+            for x in 0..CHUNK_SIZE {
+                // The height of a column is the *top* of its highest
+                // block: a block at y=21 makes the ground 22 high.
+                let height = chunk.height_at(x, z).map(|h| (h + 1) as f32).unwrap_or(0.0);
+                heights.push(height);
+            }
+        }
+        Terrain {
+            pos: chunk.pos(),
+            heights,
+        }
+    }
+}
 
 /// The physics simulation for a session.
 pub struct Physics {
@@ -65,6 +105,83 @@ impl Physics {
         let collider =
             ColliderBuilder::cuboid(half_extents[0], half_extents[1], half_extents[2]).build();
         self.world.insert(body, collider).0
+    }
+
+    /// Spawn a capsule — the player, or any body that stands upright.
+    pub fn spawn_capsule(
+        &mut self,
+        position: Vec3,
+        radius: f32,
+        half_height: f32,
+    ) -> RigidBodyHandle {
+        let body = RigidBodyBuilder::dynamic()
+            .translation(vector(position))
+            // A player does not topple over, and it does not spin when
+            // it walks into a wall.
+            .lock_rotations()
+            .build();
+        let collider = ColliderBuilder::capsule_y(half_height, radius).build();
+        self.world.insert(body, collider).0
+    }
+
+    /// Put the world's terrain into the physics.
+    ///
+    /// The terrain is a fixed body with one cuboid per column: the
+    /// ground the player stands on, from the bottom of the world up to
+    /// the surface. It is fixed, so it costs nothing to simulate — the
+    /// world is not going anywhere.
+    pub fn insert_terrain(&mut self, terrain: &Terrain) -> TerrainHandle {
+        let body = RigidBodyBuilder::fixed().build();
+        let origin_x = terrain.pos.x as f32 * CHUNK_SIZE as f32;
+        let origin_z = terrain.pos.z as f32 * CHUNK_SIZE as f32;
+
+        let body = self.world.insert_body(body);
+        let mut colliders = Vec::with_capacity(terrain.heights.len());
+        for (index, height) in terrain.heights.iter().enumerate() {
+            let column_x = index % CHUNK_SIZE;
+            let column_z = index / CHUNK_SIZE;
+            // A column with no ground in it has no collider.
+            if *height <= 0.0 {
+                continue;
+            }
+            let mut collider = ColliderBuilder::cuboid(0.5, height / 2.0, 0.5).build();
+            collider.set_translation(vector([
+                origin_x + column_x as f32 + 0.5,
+                height / 2.0,
+                origin_z + column_z as f32 + 0.5,
+            ]));
+            colliders.push(self.world.insert_collider(collider, Some(body)));
+        }
+
+        TerrainHandle { body, colliders }
+    }
+
+    /// Take the terrain out of the physics again.
+    pub fn remove_terrain(&mut self, handle: &TerrainHandle) {
+        for collider in &handle.colliders {
+            self.world.remove_collider(*collider);
+        }
+        self.world.remove_body(handle.body);
+    }
+
+    /// The velocity of a body.
+    pub fn linvel(&self, handle: RigidBodyHandle) -> Option<Vec3> {
+        self.world.bodies.get(handle).map(|body| {
+            let v = body.linvel();
+            [v.x, v.y, v.z]
+        })
+    }
+
+    /// Set the velocity of a body — used to walk the player, and to
+    /// correct a body the client predicted differently from the server.
+    pub fn set_linvel(&mut self, handle: RigidBodyHandle, velocity: Vec3) -> bool {
+        match self.world.bodies.get_mut(handle) {
+            Some(body) => {
+                body.set_linvel(vector(velocity), true);
+                true
+            }
+            None => false,
+        }
     }
 
     /// Advance the simulation by one step.

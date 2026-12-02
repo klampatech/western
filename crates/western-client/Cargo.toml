@@ -15,6 +15,9 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 western-core = { workspace = true }
 western-world = { workspace = true }
+# The client predicts the local player with the same physics the server
+# runs, so it needs the simulation crate — not a copy of it.
+western-sim = { workspace = true }
 glam = "0.29"
 serde_json = "1"
 

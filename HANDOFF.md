@@ -19,7 +19,7 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 
 ---
 
-## ⚠️ CURRENT STATE — 2026-12-02 (after PR #12, merged — server authority)
+## ⚠️ CURRENT STATE — 2026-12-02 (after PRs #12, #13, #14, #15 — all merged)
 
 **Phase:** 0 — proof. **The server owns the player and the edits now,
 and the client reconciles against it.** The spec's "the client holds no
@@ -34,7 +34,7 @@ not one solid column: air is air, so an arch is an arch.
 one). A debug wasm meshes a chunk seven times slower, and the mesher
 runs on the browser's main thread, so the dev server used to freeze for
 half a second after every edit.
-**Canonical spec:** `docs/SPEC.md` (**D30** added; §7 and §8 updated)
+**Canonical spec:** `docs/SPEC.md` (**D30–D34** added; §7 and §8 updated)
 
 ### What landed (PR #12 — **merged** into `main` as `e428af7`)
 
@@ -153,9 +153,10 @@ format change, so do them together.
 
 ### How to pick this up
 
-1. `git checkout main && git pull` — `main` is `e428af7` (PR #12
-   merged). PR #13 (the diagnostic switches, tested) is open on
-   `feature/diagnostic-switch-tests`.
+1. `git checkout main && git pull` — `main` carries the server
+   authority (#12), the diagnostic switches (#13), the art direction
+   (#14), and the server-owned edits with the collision and arch fixes
+   (#15). **This file is current on `main`.**
 2. `bash tools/build-client.sh`, then
    `cargo run -p western-server -- --serve --addr 0.0.0.0:8099`.
    The dev server re-reads client files per request and caches the
@@ -201,21 +202,13 @@ format change, so do them together.
 
 ### Blockers / waiting on
 
-- **Kyle: approve PR #14** (the art direction is chosen — D31, docs
-  only). PR #13 is merged.
-- **PR #12 is merged** — the server authority, with spec decision
-  **D30**.
-- **Nothing else is blocked.** The art direction was the last thing
-  waiting on Kyle, and it is settled.
-- **Kyle: choose the art direction** (one decision, unblocks the asset
-  pipeline's shape). Recommendation on the table: *strata canyon town*.
-  Not chased.
-- **Kyle: approve PR #13** (the diagnostic switches, tested — a small
-  hardening of PR #12's proof surfaces, no game behaviour change).
-- **PR #12 is merged** — the server authority, with spec decision
-  **D30**.
-- Nothing else is blocked.
->>
+- **PRs #12, #13, #14 and #15 are merged** — the server authority
+  (**D30**), the diagnostic switches, the art direction (**D31**), and
+  the server-owned edits with the collision and arch fixes (**D32–D34**).
+- **Nothing is blocked.** Kyle approved all four; the art direction was
+  the last thing waiting on him, and it is settled.
+
+--->
 ---
 
 ## ⚠️ SUPERSEDED — 2026-12-01 (after PRs #7, #8, #9 — all merged)
@@ -233,6 +226,11 @@ world dissolves into the sky.**
 | #7 | The world streams — more than one chunk, and no seam | `656044f` |
 | #8 | The player has a body, and the camera is its eyes | `3482e05` |
 | #9 | The far country washes toward the sky | `da9e14c` |
+| #10 | The handoff, and D29 (the transport decision) | `ba58687` |
+| #12 | The server owns the player, and the client reconciles against it | `e428af7` |
+| #13 | The diagnostic switches are a family, and they are tested | `fb0487c` |
+| #14 | The art direction is chosen, and the town has a shape (D31) | `be5466e` |
+| #15 | The server owns the edits, and the ground follows them (D32–D34) | `f874b2d` |
 
 Kyle approved all three by tapping Approve (empty-body reviews, authored
 by the app) and the agent merged them in stack order, each merged tree
@@ -381,13 +379,10 @@ either way. Do not re-open this.
 
 ### How to pick this up
 
-1. `git checkout main && git pull` — `main` is `da9e14c` (PR #9
-   merged). **But this file is current on the branch
-   `docs/handoff-after-the-merges` (PR #10), not on `main`** — PR #10
-   carries this handoff *and* D29, and it is open awaiting Kyle's tap.
-   So: read this file from `docs/handoff-after-the-merges` (it is
-   probably already checked out), and treat `main`'s copy as one
-   commit behind until PR #10 merges.
+1. `git checkout main && git pull` — `main` carries the streamed
+   world, the player body, the haze, and this handoff (the merged-PR
+   table below names the commits; `git log --oneline -5` shows the
+   tip). This file is current on `main`.
 2. `bash tools/build-client.sh`, then
    `cargo run -p western-server -- --serve --addr 0.0.0.0:8099`.
    The dev server re-reads client files per request and caches the
@@ -421,9 +416,6 @@ either way. Do not re-open this.
 - **Kyle: choose the art direction** (one decision, unblocks the asset
   pipeline's shape). Recommendation on the table: *strata canyon town*.
   Not chased.
-- **Kyle: approve PR #10** (the handoff and D29, docs only). It
-  carries the spec's transport decision, so it needs his tap before
-  `main` has it.
 - Nothing else is blocked.
 
 ---

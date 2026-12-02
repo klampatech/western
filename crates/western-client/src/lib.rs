@@ -9,6 +9,7 @@
 pub mod camera;
 pub mod mesher;
 pub mod render;
+pub mod stream;
 pub mod world;
 
 #[cfg(target_arch = "wasm32")]
@@ -16,5 +17,6 @@ pub mod app;
 
 pub use camera::{Camera, CameraSettings, Input, Keys};
 pub use mesher::{Mesh, Mesher};
-pub use render::{NullRenderer, RenderFrame, Renderer};
+pub use render::{ChunkMesh, NullRenderer, RenderFrame, Renderer};
+pub use stream::{ChunkPlan, Geometry};
 pub use world::ClientWorld;

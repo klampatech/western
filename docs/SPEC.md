@@ -334,11 +334,26 @@ or by a test, so it cannot silently rot:
   is Rust compiled to `wasm32-unknown-unknown` (a 902 KB debug module and
   31 KB of glue), served by the Rust server over HTTP; the mesher, the camera, the
   wire format and the world are ordinary Rust and are tested natively
-  (**89 tests pass**).
+  (**110 tests pass**).
 - **The client receives the world; it does not generate it.** One chunk is
   **4,727 bytes** on the wire — run-length encoded from 32,768 blocks — and
   meshes to **2,684 faces / 10,736 vertices**. The client's chunk has a
   baked light range of **0.074 to 0.850**.
+- **The world is bigger than one chunk, and the seam is invisible.** The
+  server generates any chunk on demand and caches it; the client keeps a
+  square of chunks around the camera (5×5 wanted, one ring more kept) and
+  drops the ones left behind. Measured in the browser: **34 chunks live at
+  once**, **51 fps** at 780×437 under *software* rendering (SwiftShader),
+  chunks arriving ahead of the camera and being dropped behind it. The
+  proof that the seam is real: meshing each chunk in isolation puts a
+  visible line of wrong light along every chunk border (7,894 pixels of
+  difference in one frame), and the regression test that guards it lives in
+  the suite.
+- **The ground is continuous across chunk borders.** The generator treats
+  the world as one landscape, not a grid of islands: the ground at the
+  eastern edge of a chunk meets the ground at the western edge of the next
+  to within **two blocks**, and a test says so. A generator that did not
+  would have made the streamed world a cliff down every border.
 - **The rendering matches the approved palette, and it was measured.** The
   sky in the browser reads **exactly `#6fa8a7`**, the palette's teal; the
   shade pulls toward the palette's violet `#4a3357`; the sunlit rock
@@ -425,6 +440,12 @@ A second *player*, session management, chat and social are later. The
       (**D23/D24/D25**, PR #6 — the renderer is WebGL2 and the world
       arrives from the server). *Frame rate at 1080p on a mid-range GPU is
       not yet measured.*
+- [x] The world is **bigger than one chunk**: the server generates any
+      chunk on demand, the client keeps a square of chunks around the
+      camera, and the seam between chunks is seamless — the light and the
+      shadow are computed across it (**D26**). *Measured: 34 chunks live
+      at once, 51 fps under software rendering; the horizon is still a
+      hard edge where the world stops, because there is no fog yet.*
 - [~] Walk, sprint, jump, collide, and look around with mouse look
       (**walk and look work**; there is no collision yet — the camera
       flies, and the Rapier player controller is still to come)
@@ -602,7 +623,10 @@ Two, and neither blocks Phase 0:
    lists the sky/fog model as an open question: gradient shader, cubemap,
    or voxel skybox. The client currently has a flat teal sky and no fog,
    which is correct for one chunk and wrong for a vista. **Not a decision
-   yet** — but the first multi-chunk view will force it.
+   yet** — but the first multi-chunk view will force it. **It has now:
+   the streamed world ends in a hard line at the edge of the loaded
+   chunks, and the next milestone has to decide the fog model** (D26 put
+   the world's edge in shot for the first time).
 
 ---
 
@@ -853,6 +877,30 @@ it looked right (uncontrollable, and it could not produce a named
 landform); a purely procedural heightmap (no flat tops, no benches — which
 is the thing that makes a mesa a mesa).
 
+**D26 — 2026-12-01 — The world is many chunks, and the client meshes from
+the whole world.**
+The client used to hold exactly one chunk: the server sent one chunk, the
+client meshed it, and the horizon was a cliff edge. Streaming changes three
+things, and each is a decision rather than an implementation detail.
+First, **the server generates any chunk on demand** (`/chunk.bin?x=..&z=..`)
+and caches it, so the cost of the world is paid once and the client can ask
+for anything. Second, **the client keeps a square of chunks around the
+camera** and keeps one ring more than it needs, so a walking player does not
+make the world appear and disappear at every chunk border; the rules live in
+plain Rust (`stream.rs`), not in browser code, so they can be tested without a
+browser and without a server. Third, and the one that matters visually,
+**a chunk's mesh is built from the whole world, not from itself**: the
+ambient occlusion of a corner and the sun's cast shadow both reach into the
+neighbouring chunks, so a chunk meshed in isolation has a line of missing
+light and shadow down the middle of the world. The consequence is a rule:
+**a chunk is re-meshed at most once after it first arrives**, when the last
+of its eight neighbours turns up. That was proved by negative control —
+meshing each chunk in isolation put a visible seam along every chunk border,
+and the test that guards it now lives in the suite. Rejected: one big mesh
+rebuilt whenever anything changed (the whole world's geometry would be copied
+and re-uploaded on every chunk arrival); per-chunk lighting that stops at
+the border; a fog or a skybox to hide the seam instead of fixing it.
+
 **D20 — 2026-12-01 — The terrain is proved by a headless render, and its
 colours are measured rather than judged.**
 `asset-gen render-terrain` renders a 44×44-column region isometrically in
@@ -921,6 +969,29 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-01 — The world streams: more than one chunk, and no seam.**
+- Kyle approved PR #6 ("Nice! Approved the PR. What's next?") and reported
+  the first two real bugs from playing it: **A and D were reversed**
+  (`Camera::right()` returned the mirror of the right-handed right vector —
+  the old test only checked perpendicularity, which a mirror also satisfies,
+  so the test was tightened to check handedness), and **he was flying, not
+  walking** (there is no collision yet; the HUD now says so).
+- The milestone after that was **multi-chunk streaming**. The server now
+  generates any chunk on demand and caches it; the client keeps a square of
+  chunks around the camera and one ring more; the rules live in plain Rust
+  (`stream.rs`) so they are testable without a browser; a chunk's mesh is
+  built from the **whole world**, so the light and the shadow cross the
+  seam; and a chunk is re-meshed **at most once** after it first arrives.
+- **Proved by negative control**: meshing each chunk in isolation put a
+  visible line of wrong light along every chunk border (7,894 pixels of
+  difference in one frame), and the same frame without the fault was
+  solid. The probe is gone; a regression test guards it.
+- **D26** records the decisions. Measured: 34 chunks live at once, 51 fps
+  under software rendering, chunks arriving ahead of the camera and dropped
+  behind it, and the ground continuous across every chunk border (to
+  within two blocks — a test says so).
+- **110 tests pass**; `cargo fmt` and `clippy -D warnings` are clean.
 
 **2026-12-01 — Reuse rejected; the next milestone is a browser that shows
 the world.**

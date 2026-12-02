@@ -183,9 +183,10 @@ either way. Do not re-open this.
 
 ### How to pick this up
 
-1. `git checkout main && git pull` — `main` is `ba58687` (PR #10,
-   which carried this handoff and D29). This file is current on
-   `main`.
+1. `git checkout main && git pull` — `main` carries the streamed
+   world, the player body, the haze, and this handoff (the merged-PR
+   table below names the commits; `git log --oneline -5` shows the
+   tip). This file is current on `main`.
 2. `bash tools/build-client.sh`, then
    `cargo run -p western-server -- --serve --addr 0.0.0.0:8099`.
    The dev server re-reads client files per request and caches the

@@ -1,0 +1,532 @@
+//! The authoritative player: the server's copy, and the tick that owns it.
+//!
+//! This is the heart of **D30**. The player used to be the client's
+//! alone — the client simulated it and the server had never heard of
+//! it, so the spec's "the client holds no authoritative state" check
+//! stayed unticked. Now the server runs the player too, with the same
+//! `western-sim` code the client runs, and the client reconciles
+//! toward what the server says.
+//!
+//! Three rules hold the model together:
+//!
+//! - The server never takes a position from a client. It takes a
+//!   **wish** — which way the player wants to walk — and decides what
+//!   happens to it.
+//! - The server advances a player only when it has an input for it,
+//!   one input per tick. A player with no inputs is a player whose
+//!   state is not defined, and freezing it is more honest than
+//!   guessing.
+//! - The client's inputs are numbered and the server says which one it
+//!   consumed, so the client can replay exactly the inputs the server
+//!   has not seen yet.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::Mutex;
+
+use western_core::player::RemotePlayer;
+use western_core::player::{JoinReply, JoinRequest, PlayerInput, PlayerRoster, PlayerState};
+use western_sim::{Physics, Player, Terrain, TerrainHandle, TickRate, Vec3};
+use western_world::chunk::{CHUNK_SIZE, ChunkPos};
+
+use crate::world::World;
+
+/// How many chunks around the player the server keeps as physics.
+///
+/// One ring is enough for the player to stand on; a second ring means
+/// the ground a player is about to walk onto is already there. The
+/// player walks at most a few blocks a second, so this is never the
+/// thing that is slow.
+const TERRAIN_RADIUS: i32 = 2;
+
+/// One client, and the player the server owns for it.
+pub struct PlayerSession {
+    /// The server's number for this client.
+    pub id: u32,
+    physics: Physics,
+    player: Player,
+    /// The ground of each chunk around the player, as physics.
+    terrain: HashMap<ChunkPos, TerrainHandle>,
+    /// The inputs the client has sent that the server has not used.
+    queue: VecDeque<PlayerInput>,
+    /// The last input the server used.
+    last_input: u32,
+    /// The highest input the server has taken.
+    ///
+    /// An input the server has already taken is not taken again. A
+    /// client whose request failed on the way out will send the same
+    /// inputs a second time, and the second copy must not move the
+    /// player twice.
+    taken: u32,
+    /// The tick the server is on for this player.
+    tick: u64,
+    /// How far this player's published position is shifted.
+    ///
+    /// This is the negative control: a switch that turns the authority
+    /// off, so the authority can be proved. It shifts the **published**
+    /// position and not the simulation, so the server still simulates
+    /// the truth and simply reports something else.
+    desync: f32,
+}
+
+impl PlayerSession {
+    /// Put a player into the world at a column the client asked for.
+    ///
+    /// The client asks for a *column*; the server decides where in
+    /// that column the player actually stands, and puts the ground
+    /// under it before the player exists — a player spawned before the
+    /// ground is a player that falls through the world.
+    pub fn spawn(id: u32, world: &mut World, request: &JoinRequest) -> Option<PlayerSession> {
+        let x = request.x.round() as i32;
+        let z = request.z.round() as i32;
+        let surface = world.surface_height(x, z)?;
+
+        let mut physics = Physics::new();
+        let mut terrain = HashMap::new();
+        // The ground around the spawn, so the player has somewhere to
+        // stand on its very first tick.
+        let here = ChunkPos::new(
+            x.div_euclid(CHUNK_SIZE as i32),
+            z.div_euclid(CHUNK_SIZE as i32),
+        );
+        for dz in -TERRAIN_RADIUS..=TERRAIN_RADIUS {
+            for dx in -TERRAIN_RADIUS..=TERRAIN_RADIUS {
+                let pos = ChunkPos::new(here.x + dx, here.z + dz);
+                let handle = insert_ground(world, &mut physics, pos);
+                terrain.insert(pos, handle);
+            }
+        }
+
+        // A block above the surface, so the player falls onto it
+        // rather than starting inside it.
+        let feet = [request.x, surface + 1.0, request.z];
+        let player = Player::spawn_at_feet(&mut physics, feet);
+
+        Some(PlayerSession {
+            id,
+            physics,
+            player,
+            terrain,
+            queue: VecDeque::new(),
+            last_input: 0,
+            taken: 0,
+            tick: 0,
+            desync: request.desync,
+        })
+    }
+
+    /// Take an input from the client.
+    ///
+    /// An input the server has already taken is ignored. A client
+    /// whose request failed on the way out will try again, and the
+    /// second copy of an input must not move the player twice.
+    pub fn input(&mut self, input: PlayerInput) {
+        if input.seq <= self.taken {
+            return;
+        }
+        self.taken = input.seq;
+        self.queue.push_back(input);
+    }
+
+    /// Run one tick, if there is an input to run it on.
+    ///
+    /// Returns whether the player moved. A player with no input does
+    /// not move: the server advances a player only when it knows what
+    /// the player wants, and standing still is the honest answer to
+    /// "no news".
+    pub fn tick(&mut self, world: &mut World) -> bool {
+        let Some(input) = self.queue.pop_front() else {
+            return false;
+        };
+        self.last_input = input.seq;
+        self.player.wish(input.wish);
+        self.player.set_sprinting(input.sprint);
+        if input.jump {
+            self.player.jump();
+        }
+        self.player.update(&mut self.physics, 1.0 / 60.0);
+        self.tick += 1;
+        self.refresh_ground(world);
+        true
+    }
+
+    /// Where the player actually is, as the server publishes it.
+    pub fn state(&self) -> PlayerState {
+        let feet = self.player.position(&self.physics);
+        PlayerState {
+            tick: self.tick,
+            last_input: self.last_input,
+            // The desync shifts the *published* position only.
+            position: [feet[0] + self.desync, feet[1], feet[2]],
+            velocity: self.player.velocity(&self.physics),
+            grounded: self.player.grounded(),
+        }
+    }
+
+    /// Where the player is, without the lie.
+    pub fn true_position(&self) -> Vec3 {
+        self.player.position(&self.physics)
+    }
+
+    /// Keep the ground around the player in step with where it is.
+    fn refresh_ground(&mut self, world: &mut World) {
+        let feet = self.player.position(&self.physics);
+        let here = ChunkPos::new(
+            (feet[0].floor() as i32).div_euclid(CHUNK_SIZE as i32),
+            (feet[2].floor() as i32).div_euclid(CHUNK_SIZE as i32),
+        );
+
+        for dz in -TERRAIN_RADIUS..=TERRAIN_RADIUS {
+            for dx in -TERRAIN_RADIUS..=TERRAIN_RADIUS {
+                let pos = ChunkPos::new(here.x + dx, here.z + dz);
+                if self.terrain.contains_key(&pos) {
+                    continue;
+                }
+                let handle = insert_ground(world, &mut self.physics, pos);
+                self.terrain.insert(pos, handle);
+            }
+        }
+
+        // The ground that has fallen out of range goes back.
+        let stale: Vec<ChunkPos> = self
+            .terrain
+            .keys()
+            .filter(|pos| {
+                (pos.x - here.x).abs() > TERRAIN_RADIUS || (pos.z - here.z).abs() > TERRAIN_RADIUS
+            })
+            .copied()
+            .collect();
+        for pos in stale {
+            if let Some(handle) = self.terrain.remove(&pos) {
+                self.physics.remove_terrain(&handle);
+            }
+        }
+    }
+}
+
+/// Put the ground of a chunk into a physics world.
+fn insert_ground(world: &mut World, physics: &mut Physics, pos: ChunkPos) -> TerrainHandle {
+    let terrain = Terrain::from_chunk(world.chunk(pos));
+    physics.insert_terrain(&terrain)
+}
+
+/// The server's world: the terrain, and the players it owns.
+///
+/// The terrain and the players are locked separately. Generating a
+/// chunk is slow enough to notice and the players are ticked sixty
+/// times a second, so a player tick must not wait behind a chunk
+/// being made — and the two locks are always taken in the same order
+/// (players, then terrain) so that two threads cannot hold one each
+/// and wait for the other.
+pub struct ServerWorld {
+    world: Mutex<World>,
+    players: Mutex<Players>,
+    /// The length of one tick, in seconds.
+    dt: f32,
+}
+
+/// The players in the session.
+#[derive(Default)]
+struct Players {
+    sessions: HashMap<u32, PlayerSession>,
+    next_id: u32,
+}
+
+impl ServerWorld {
+    /// A server world with no players in it.
+    pub fn new(world: World, tick_rate: TickRate) -> ServerWorld {
+        ServerWorld {
+            world: Mutex::new(world),
+            players: Mutex::new(Players {
+                sessions: HashMap::new(),
+                next_id: 1,
+            }),
+            dt: tick_rate.tick_seconds(),
+        }
+    }
+
+    /// A client has joined: give it a player.
+    ///
+    /// The reply carries the authoritative position, and the client's
+    /// prediction starts there — not where the client thought it was
+    /// going to start.
+    pub fn join(&self, request: &JoinRequest) -> Option<JoinReply> {
+        let mut players = self.players.lock().unwrap_or_else(|e| e.into_inner());
+        let mut world = self.world.lock().unwrap_or_else(|e| e.into_inner());
+
+        let id = players.next_id;
+        players.next_id += 1;
+        let session = PlayerSession::spawn(id, &mut world, request)?;
+        let position = session.player.position(&session.physics);
+        players.sessions.insert(id, session);
+        Some(JoinReply { id, position })
+    }
+
+    /// A client has sent an input.
+    pub fn input(&self, id: u32, input: PlayerInput) -> bool {
+        let mut players = self.players.lock().unwrap_or_else(|e| e.into_inner());
+        match players.sessions.get_mut(&id) {
+            Some(player) => {
+                player.input(input);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Where a player is, as the server says.
+    pub fn state(&self, id: u32) -> Option<PlayerState> {
+        let players = self.players.lock().unwrap_or_else(|e| e.into_inner());
+        players.sessions.get(&id).map(|player| player.state())
+    }
+
+    /// Every other player in the session.
+    pub fn roster(&self, id: u32) -> PlayerRoster {
+        let players = self.players.lock().unwrap_or_else(|e| e.into_inner());
+        PlayerRoster {
+            players: players
+                .sessions
+                .iter()
+                .filter(|(other, _)| **other != id)
+                .map(|(other, player)| RemotePlayer {
+                    id: *other,
+                    position: player.state().position,
+                })
+                .collect(),
+        }
+    }
+
+    /// Run one tick of every player.
+    pub fn tick(&self) {
+        let mut players = self.players.lock().unwrap_or_else(|e| e.into_inner());
+        let mut world = self.world.lock().unwrap_or_else(|e| e.into_inner());
+        for player in players.sessions.values_mut() {
+            player.tick(&mut world);
+        }
+    }
+
+    /// How many players are in the session.
+    pub fn player_count(&self) -> usize {
+        self.players
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .sessions
+            .len()
+    }
+
+    /// The encoded chunk at a position, as it travels to a client.
+    pub fn chunk_bytes(&self, pos: ChunkPos) -> Vec<u8> {
+        let mut world = self.world.lock().unwrap_or_else(|e| e.into_inner());
+        world.wire(pos)
+    }
+
+    /// Where a player is, without the lie.
+    pub fn true_position(&self, id: u32) -> Option<Vec3> {
+        let players = self.players.lock().unwrap_or_else(|e| e.into_inner());
+        players
+            .sessions
+            .get(&id)
+            .map(|player| player.true_position())
+    }
+
+    /// The length of one tick, in seconds.
+    pub fn tick_seconds(&self) -> f32 {
+        self.dt
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use western_world::terrain::{TerrainMaterials, TerrainParams};
+
+    fn materials() -> TerrainMaterials {
+        TerrainMaterials {
+            red_rock: western_core::BlockId::from_raw(1),
+            cap_rock: western_core::BlockId::from_raw(2),
+            red_rock_pale: western_core::BlockId::from_raw(3),
+            red_rock_dark: western_core::BlockId::from_raw(4),
+            red_dirt: western_core::BlockId::from_raw(5),
+            sand: western_core::BlockId::from_raw(6),
+            alkali_white: western_core::BlockId::from_raw(7),
+            cracked_stone: western_core::BlockId::from_raw(8),
+            water: western_core::BlockId::from_raw(9),
+            dry_grass: western_core::BlockId::from_raw(10),
+        }
+    }
+
+    fn server_world() -> ServerWorld {
+        ServerWorld::new(
+            World::new(materials(), TerrainParams::default()),
+            TickRate::DEFAULT,
+        )
+    }
+
+    fn request(x: f32, z: f32) -> JoinRequest {
+        JoinRequest { x, z, desync: 0.0 }
+    }
+
+    fn input(seq: u32, wish: [f32; 2]) -> PlayerInput {
+        PlayerInput {
+            seq,
+            wish,
+            jump: false,
+            sprint: false,
+        }
+    }
+
+    #[test]
+    fn a_client_that_joins_gets_a_player_and_an_authoritative_spawn() {
+        let server = server_world();
+        let reply = server.join(&request(8.0, 8.0)).expect("the player joins");
+        assert_eq!(reply.id, 1);
+        assert!(
+            reply.position[1] > 1.0,
+            "the player was put at y={}",
+            reply.position[1]
+        );
+        assert_eq!(server.player_count(), 1);
+    }
+
+    #[test]
+    fn a_player_does_not_move_until_it_has_an_input() {
+        let server = server_world();
+        server.join(&request(8.0, 8.0)).unwrap();
+        let before = server.state(1).unwrap().position;
+
+        server.tick();
+        server.tick();
+        let after = server.state(1).unwrap().position;
+        assert_eq!(before, after, "a player with no input does not move");
+    }
+
+    #[test]
+    fn an_input_moves_the_player_the_way_the_client_asked() {
+        let server = server_world();
+        server.join(&request(8.0, 8.0)).unwrap();
+        let before = server.state(1).unwrap().position;
+
+        for seq in 1..=60 {
+            server.input(1, input(seq, [1.0, 0.0]));
+        }
+        for _ in 0..60 {
+            server.tick();
+        }
+
+        let after = server.state(1).unwrap().position;
+        assert!(
+            after[0] - before[0] > 1.0,
+            "the player moved {} blocks",
+            after[0] - before[0]
+        );
+    }
+
+    #[test]
+    fn the_server_says_which_input_it_consumed() {
+        let server = server_world();
+        server.join(&request(8.0, 8.0)).unwrap();
+        server.input(1, input(7, [1.0, 0.0]));
+        server.tick();
+        assert_eq!(server.state(1).unwrap().last_input, 7);
+    }
+
+    #[test]
+    fn the_inputs_are_used_in_the_order_they_arrived() {
+        let server = server_world();
+        server.join(&request(8.0, 8.0)).unwrap();
+        server.input(1, input(1, [1.0, 0.0]));
+        server.input(1, input(2, [1.0, 0.0]));
+        server.tick();
+        assert_eq!(server.state(1).unwrap().last_input, 1);
+        server.tick();
+        assert_eq!(server.state(1).unwrap().last_input, 2);
+    }
+
+    #[test]
+    fn an_input_the_server_has_already_taken_is_ignored() {
+        // A client whose request failed on the way out sends the same
+        // inputs again. The second copy must not move the player
+        // twice, and the server must say it is still on the same input.
+        let server = server_world();
+        server.join(&request(8.0, 8.0)).unwrap();
+        server.input(1, input(1, [1.0, 0.0]));
+        server.tick();
+        let after_first = server.state(1).unwrap().position;
+
+        // The client did not hear the answer, and sends it all again.
+        server.input(1, input(1, [1.0, 0.0]));
+        server.input(1, input(2, [1.0, 0.0]));
+        server.tick();
+        server.tick();
+
+        assert_eq!(
+            server.state(1).unwrap().last_input,
+            2,
+            "the server is not on the input it should be"
+        );
+        let after_second = server.state(1).unwrap().position;
+        let moved = (after_second[0] - after_first[0]).abs();
+        assert!(
+            moved < 0.2,
+            "the player moved {moved} blocks on a duplicate input"
+        );
+    }
+
+    #[test]
+    fn a_roster_holds_the_other_players_and_not_the_one_asking() {
+        let server = server_world();
+        server.join(&request(8.0, 8.0)).unwrap();
+        server.join(&request(20.0, 8.0)).unwrap();
+
+        let first = server.roster(1);
+        assert_eq!(first.players.len(), 1);
+        assert_eq!(first.players[0].id, 2);
+
+        let second = server.roster(2);
+        assert_eq!(second.players.len(), 1);
+        assert_eq!(second.players[0].id, 1);
+    }
+
+    #[test]
+    fn an_unknown_client_has_no_state_and_no_roster() {
+        let server = server_world();
+        assert!(server.state(99).is_none());
+        assert!(!server.input(99, input(1, [0.0, 0.0])));
+    }
+
+    #[test]
+    fn the_desync_shifts_the_published_position_and_not_the_world() {
+        let server = server_world();
+        let mut lying = request(8.0, 8.0);
+        lying.desync = 3.0;
+        server.join(&lying).unwrap();
+
+        let published = server.state(1).unwrap().position;
+        let truth = server.true_position(1).expect("the player is there");
+        assert!(
+            (published[0] - truth[0] - 3.0).abs() < 1e-4,
+            "the published position is {published:?} and the truth is {truth:?}"
+        );
+    }
+
+    #[test]
+    fn the_player_lands_on_the_ground_rather_than_falling_through_it() {
+        let server = server_world();
+        server.join(&request(8.0, 8.0)).unwrap();
+        let spawn = server.state(1).unwrap().position;
+
+        for seq in 1..=120 {
+            server.input(1, input(seq, [0.0, 0.0]));
+            server.tick();
+        }
+
+        let rest = server.state(1).unwrap().position;
+        assert!(
+            rest[1] < spawn[1],
+            "the player was at {spawn:?} and is now at {rest:?}"
+        );
+        assert!(
+            server.state(1).unwrap().grounded,
+            "the player should be standing on the ground"
+        );
+    }
+}

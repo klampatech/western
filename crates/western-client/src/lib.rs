@@ -7,8 +7,10 @@
 //! headlessly, which is how the screenshot harness will drive it.
 
 pub mod camera;
+pub mod figure;
 pub mod mesher;
 pub mod player;
+pub mod reconcile;
 pub mod render;
 pub mod stream;
 pub mod world;
@@ -17,8 +19,10 @@ pub mod world;
 pub mod app;
 
 pub use camera::{Camera, CameraSettings, Input, Keys};
+pub use figure::player_mesh;
 pub use mesher::{Mesh, Mesher};
 pub use player::LocalPlayer;
-pub use render::{ChunkMesh, NullRenderer, RenderFrame, Renderer};
+pub use reconcile::{InputHistory, Reconciliation};
+pub use render::{ChunkMesh, NullRenderer, PlayerMesh, RenderFrame, Renderer};
 pub use stream::{ChunkPlan, Geometry};
 pub use world::ClientWorld;

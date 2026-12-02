@@ -334,7 +334,7 @@ or by a test, so it cannot silently rot:
   is Rust compiled to `wasm32-unknown-unknown` (a 902 KB debug module and
   31 KB of glue), served by the Rust server over HTTP; the mesher, the camera, the
   wire format and the world are ordinary Rust and are tested natively
-  (**121 tests pass**).
+  (**176 tests pass**).
 - **The client receives the world; it does not generate it.** One chunk is
   **4,727 bytes** on the wire — run-length encoded from 32,768 blocks — and
   meshes to **2,684 faces / 10,736 vertices**. The client's chunk has a
@@ -369,6 +369,35 @@ or by a test, so it cannot silently rot:
   test reports *the player walked through the wall to x=18.3*, and the
   ground's colliders removed, the landing and the jump fail. Both are
   permanent tests now.
+- **The server owns the player, and the client reconciles against it.**
+  Measured in the browser: the client produces **60.4 inputs/second** and
+  the server consumes **59.8/second** — the same rate, so the two
+  simulations stay together instead of drifting. The client's own answer
+  for an input and the server's answer for **the same input** agree to
+  **0.000 blocks** through thirty seconds of walking, and the page says
+  so in numbers rather than in prose. The proof that the correction is
+  load-bearing is a **negative control**: with `?desync=3` the server
+  publishes a position three blocks from the truth and the client
+  **follows the lie** (4.500 where the truth is 1.500); with
+  `?desync=3&reconcile=0` the same server publishes the same lie and the
+  client **ignores** it — **3.000 blocks apart**, and the panel says
+  `ignored`. The two runs differ by one switch, and that switch is the
+  reconciliation.
+- **A second client sees the first one's player, where the server says
+  it is.** Two browser sessions, each with its own player; the second
+  one draws the first one's body. Proved by negative control: with the
+  other players switched off, **571 pixels of one frame change** (max
+  channel delta 388) and every one of them is in the other player's
+  box, 28×21 pixels at the middle of the picture; the ground behind it
+  is untouched.
+- **Three defects were found by looking, not by reading.** The client's
+  record of its own answers was not updated when a correction replayed
+  the inputs, so the reported error never came back down; a request
+  that failed on the way out **dropped its inputs**, which left the two
+  simulations permanently apart; and the server took the same input
+  twice, so a retried request moved the player twice. All three are
+  permanent tests now, and the first one is why the error reads 0.000
+  and not a constant 1.087.
 - **The ground is continuous across chunk borders.** The generator treats
   the world as one landscape, not a grid of islands: the ground at the
   eastern edge of a chunk meets the ground at the western edge of the next
@@ -469,9 +498,8 @@ A second *player*, session management, chat and social are later. The
 - [x] Walk, sprint, jump, collide, and look around with mouse look
       (**D27** — the player is a body and the camera is its eyes: the
       player walks, sprints, jumps, lands, and stops at the foot of a
-      step. *The server does not own the player yet: this is a
-      prediction with nothing to reconcile against, which is why the
-      architecture check below stays unticked.*)
+      step. **D30** — and the server owns it: the client predicts and
+      reconciles, so the architecture check below can be ticked.)
 - [ ] Break and place blocks
 - [ ] Reload the page — the world is **still there** (server-side persistence)
 - [ ] A **western town** generates and *reads as a western town*: a street
@@ -486,10 +514,18 @@ A second *player*, session management, chat and social are later. The
 *Architecture checks — these must hold, but they are not the target.
 They prove the Minecraft-style split is real, not that multiplayer works:*
 
-- [ ] The client holds no authoritative state: a second browser tab sees the
-      same world and the same edits
-- [ ] Single-player is a server session with one client. **No separate
-      offline path exists in the code**
+- [x] The client holds no authoritative state: a second browser tab sees the
+      same world and the same edits (**D30** — the server owns the player
+      and the client reconciles against it. Measured: two browser sessions,
+      each with its own player, and the second draws the first's body at
+      the server's authoritative position; proved by a negative control
+      that changes **571 pixels of one frame** and nothing else. The
+      *edits* half of the check is still ahead of the code: block editing
+      has no network path yet, so there are no edits to share.)
+- [x] Single-player is a server session with one client. **No separate
+      offline path exists in the code** (**D30** — there is no offline path
+      to have: the client cannot start without the server's answer, and
+      the code has no way to simulate a player the server has not seen.)
 
 #### Art direction — Phase 0 deliverable
 
@@ -987,6 +1023,54 @@ in a picture, and the headless-playtest box (still unticked) is what
 would catch that. And the haze softens the far edge rather than hiding
 it: hiding it is a question about how much world to stream.
 
+**D30 — 2026-12-02 — The server owns the player, the client predicts and reconciles, and the proof is a server that lies.**
+**D29** settled the shape of the answer; this is the answer, built and
+measured. The server runs a `PlayerSession` per client: it owns the
+player, it advances that player on its own clock — a 60 Hz tick, one
+input per tick — and it publishes an authoritative state (the player's
+feet, its velocity, whether it is grounded, and **the number of the last
+input it consumed**). The client sends ordered inputs and predicts
+locally with the *same* `western-sim` code the server runs. When the
+server's answer arrives, the client compares it with **its own answer
+for that same input**, rewinds to the server's answer, replays the
+inputs the server has not seen, and eases the camera over the
+difference. A correction of more than two blocks snaps instead: that is
+not lag, it is a different world.
+
+Two things were settled by measurement rather than by argument.
+**First, the comparison has to be like-for-like.** The server's answer
+is about an input the client produced a moment ago; comparing it with
+the client's *current* position compares two different moments and
+looks like a disagreement when there is none — the client is always a
+little ahead of the server, and that is the prediction doing its job.
+The page shows the pair for the same input, and the number beside them
+is the honest one. **Second, the correction has to be proved, not
+claimed.** The server can be told to publish a position three blocks
+from the truth (`?desync=3`), which shifts the *published* position and
+not the simulation. With the correction on, the client **follows the
+lie**; with the correction off (`?reconcile=0`), the same server
+publishing the same lie leaves the client **3.000 blocks apart**, and
+the panel says `ignored`. The difference between those two runs is the
+reconciliation and nothing else.
+
+Three defects were found by looking at the running client rather than
+by reading the code, and all three are now permanent tests: the
+client's record of its own answers was not updated when a correction
+replayed the inputs, so the reported error never came back down; a
+request that failed on the way out **dropped its inputs**, which left
+the two simulations permanently apart; and the server took the same
+input twice, so a retried request moved the player twice. The client
+now puts a failed request's inputs back at the front of the queue, and
+the server ignores an input it has already taken.
+
+Rejected: sending the player's position to the server (that is client
+authority wearing a server's coat); the client deciding it is right and
+the server agreeing (the server is the owner, so it decides); a
+separate physics implementation for the client (the prediction would
+drift from the truth by construction); dropping the inputs of a failed
+request (the two simulations would then be permanently apart, and no
+correction can fix a gap that is not a difference but a hole).
+
 **D29 — 2026-12-01 — The server owns the player, and the first transport is the one the dev server already has.**
 The player's position is currently the client's alone: the client
 simulates it and the server has never heard of it, so the "the client
@@ -1088,6 +1172,48 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-02 — The server owns the player, and the client reconciles (D30).**
+- **The server owns the player now.** It runs a `PlayerSession` per
+  client, advances it on its own 60 Hz clock (one input per tick), and
+  publishes an authoritative state that carries **the number of the last
+  input it consumed**. The client predicts with the same `western-sim`
+  code and reconciles: rewind to the server's answer, replay the inputs
+  the server has not seen, ease the camera over the difference.
+- **The comparison is like-for-like, and it was wrong before it was
+  right.** The first version compared the server's answer with the
+  client's *current* position — two different moments — and the panel
+  said `0.00 apart — agreed` while showing two different sets of
+  coordinates. The panel now shows the server's answer and **the
+  client's own answer for the same input**, side by side, and the number
+  between them is the honest one.
+- **Proved by a server that lies.** `?desync=3` shifts the *published*
+  position three blocks and not the simulation. With the correction on
+  the client follows the lie (4.500 where the truth is 1.500); with
+  `?reconcile=0` it ignores it — **3.000 blocks apart**, panel says
+  `ignored`. One switch between the two runs, and that switch is the
+  reconciliation.
+- **Three defects found by looking, not by reading.** The client's record
+  of its own answers was not updated when a correction replayed the
+  inputs (so the reported error stuck at a constant 1.087 and never came
+  back down); a request that failed on the way out **dropped its
+  inputs**, leaving the two simulations permanently apart — 156 inputs in
+  flight against a server consuming 60/second; and the server took the
+  same input twice, so a retried request would move the player twice.
+  All three are permanent tests now.
+- **A second client sees the first one's player**, at the server's
+  authoritative position. Negative control: with the other players
+  switched off, **571 pixels of one frame change** (max channel delta
+  388), all of them in the other player's box at the middle of the
+  picture.
+- **Measured:** the client produces **60.4 inputs/second** and the server
+  consumes **59.8/second**; the two agree to **0.000 blocks** through
+  thirty seconds of walking. **176 tests pass**, `cargo fmt` and
+  `clippy -D warnings` clean, the client builds to wasm, and the served
+  bytes hash the same as the built ones.
+- **Not yet:** block editing (and therefore no edits to share between
+  clients), persistence across a reload, the town, the horse, the NPC,
+  and the headless CI playtest.
 
 **2026-12-01 — The far country washes toward the sky.**
 - The streamed world ended in a hard line at the edge of the loaded

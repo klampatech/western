@@ -53,6 +53,23 @@ pub struct ChunkMesh {
     pub mesh: Rc<Mesh>,
 }
 
+/// One other player's geometry, ready to draw.
+///
+/// A player is not a chunk: it is one body, at one place, that moves
+/// every time the server says so. It gets its own geometry and its own
+/// buffers for the same reason a chunk does — the world arrives a piece
+/// at a time, and a renderer that rebuilt everything would rebuild it
+/// sixty times a second.
+#[derive(Debug)]
+pub struct PlayerMesh {
+    /// The server's number for that player.
+    pub id: u32,
+    /// Bumped every time the player's geometry is rebuilt.
+    pub revision: u64,
+    /// The geometry itself.
+    pub mesh: Rc<Mesh>,
+}
+
 /// One frame's worth of work for the renderer.
 ///
 /// The frame carries the *scene*, not just the size of the surface. A
@@ -73,6 +90,8 @@ pub struct RenderFrame<'a> {
     pub camera: &'a Camera,
     /// The chunks to draw.
     pub chunks: &'a [ChunkMesh],
+    /// The other players to draw.
+    pub players: &'a [PlayerMesh],
 }
 
 /// Why a renderer could not do what it was asked.
@@ -166,12 +185,14 @@ mod tests {
             height: 720,
             camera: &camera,
             chunks: &chunks,
+            players: &[],
         });
         renderer.draw(&RenderFrame {
             width: 1280,
             height: 720,
             camera: &camera,
             chunks: &chunks,
+            players: &[],
         });
 
         assert_eq!(renderer.frames_drawn(), 2);
@@ -202,6 +223,7 @@ mod tests {
             height: 1,
             camera: &camera,
             chunks: &chunks,
+            players: &[],
         });
         assert_eq!(renderer.0, 1);
     }

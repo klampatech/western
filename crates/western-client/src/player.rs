@@ -10,19 +10,32 @@
 //! second implementation of the same physics. The player the client
 //! predicts and the player the server owns are the same code, which is
 //! the only way a prediction can be right.
+//!
+//! The prediction is not just run: it is *audited*. Every tick the
+//! client produces an input, applies it, and records where its own
+//! prediction put the player. When the server answers, the client
+//! compares the server's answer with its own answer for the same input,
+//! rewinds to the server's answer and replays the inputs the server has
+//! not seen. See `crate::reconcile`.
 
 use std::collections::HashMap;
 
+use western_core::player::{PlayerInput, PlayerState};
 use western_sim::{Physics, Player, Terrain, TerrainHandle};
 use western_world::chunk::ChunkPos;
 
 use crate::camera::{Camera, Input};
+use crate::reconcile::{CameraOffset, InputHistory, Reconciliation, decide, distance};
 
 /// How long one physics step is, in seconds.
 ///
 /// The simulation runs at a fixed rate whatever the frame rate is: a
 /// player who walks at four blocks a second walks at four blocks a
 /// second on a slow machine and on a fast one.
+///
+/// It is also the rate the **server** runs at. One input is one tick
+/// on both sides, which is what makes the client's replay land on the
+/// server's answer instead of near it.
 pub const FIXED_STEP: f32 = 1.0 / 60.0;
 
 /// The direction the player wants to walk, in the horizontal plane.
@@ -33,7 +46,7 @@ pub const FIXED_STEP: f32 = 1.0 / 60.0;
 pub fn wish_direction(input: &Input, camera: &Camera) -> [f32; 2] {
     let forward = camera.forward();
     let right = camera.right();
-    let mut wish = [0.0f32, 0.0];
+    let mut wish = [0.0f32; 2];
     if input.keys.forward {
         wish[0] += forward.x;
         wish[1] += forward.z;
@@ -53,7 +66,8 @@ pub fn wish_direction(input: &Input, camera: &Camera) -> [f32; 2] {
     wish
 }
 
-/// The local player: a body, and the ground it stands on.
+/// The local player: a body, the ground it stands on, and the record of
+/// what it has told the server.
 pub struct LocalPlayer {
     physics: Physics,
     player: Player,
@@ -62,24 +76,59 @@ pub struct LocalPlayer {
     terrain: HashMap<ChunkPos, TerrainHandle>,
     /// The time left over from the last frame.
     accumulator: f32,
+    /// What the client has sent, and what it thought each input would do.
+    history: InputHistory,
+    /// The inputs produced since the client last spoke to the server.
+    unsent: Vec<PlayerInput>,
+    /// The number of the next input.
+    seq: u32,
+    /// Whether the jump key was down last frame.
+    jump_held: bool,
+    /// Whether a jump is waiting for a tick to take it.
+    jump_pending: bool,
+    /// The camera's offset from the player, while a correction eases.
+    offset: CameraOffset,
+    /// Whether the client corrects its prediction at all.
+    ///
+    /// This is the negative control: a switch that turns the fix off,
+    /// so the fix can be proved.
+    reconcile: bool,
+    /// What the client last did about a difference.
+    last: Reconciliation,
+    /// How far apart the client's prediction and the server's answer
+    /// were, in blocks.
+    error: f32,
 }
 
 impl LocalPlayer {
-    /// Put a player into the world, standing on the ground at the given
-    /// spot.
-    pub fn new(spawn: [f32; 3]) -> LocalPlayer {
+    /// Put a player into the world, with its feet at an exact place.
+    ///
+    /// The place is exact because the server owns the player: the
+    /// client's prediction has to start where the server says the
+    /// player is, or the two simulations begin apart and stay apart.
+    pub fn at(feet: [f32; 3]) -> LocalPlayer {
         let mut physics = Physics::new();
-        // The player's body is spawned a little above the ground: the
-        // physics puts it exactly where it is asked to be, and a
-        // player spawned inside the floor is a player stuck in the
-        // floor.
-        let player = Player::spawn(&mut physics, [spawn[0], spawn[1] + 1.0, spawn[2]]);
+        let player = Player::spawn_at_feet(&mut physics, feet);
         LocalPlayer {
             physics,
             player,
             terrain: HashMap::new(),
             accumulator: 0.0,
+            history: InputHistory::default(),
+            unsent: Vec::new(),
+            seq: 0,
+            jump_held: false,
+            jump_pending: false,
+            offset: CameraOffset::default(),
+            reconcile: true,
+            last: Reconciliation::Agreed,
+            error: 0.0,
         }
+    }
+
+    /// Turn the reconciliation on or off.
+    pub fn set_reconcile(&mut self, on: bool) {
+        self.reconcile = on;
     }
 
     /// A chunk arrived: put its ground into the physics.
@@ -98,12 +147,17 @@ impl LocalPlayer {
         }
     }
 
-    /// Where the player's eyes are.
+    /// Where the player's eyes are, as the camera sees them.
+    ///
+    /// The offset is the correction the camera is easing away, so this
+    /// is not quite the physics — it is the physics, a moment ago.
     pub fn eye(&self) -> [f32; 3] {
-        self.player.eye(&self.physics)
+        let eye = self.player.eye(&self.physics);
+        let offset = self.offset.get();
+        [eye[0] + offset[0], eye[1] + offset[1], eye[2] + offset[2]]
     }
 
-    /// Where the player's feet are.
+    /// Where the player's feet are, as the physics has them.
     pub fn position(&self) -> [f32; 3] {
         self.player.position(&self.physics)
     }
@@ -116,19 +170,180 @@ impl LocalPlayer {
     /// Run the player's simulation for one frame.
     ///
     /// The physics runs at a fixed step, so the frame rate decides how
-    /// many steps happen, not how long each one is.
+    /// many steps happen, not how long each one is. Each step produces
+    /// one **input** — one wish, one jump, one sprint — and the input
+    /// is what the server is told, one input per server tick.
     pub fn update(&mut self, input: &Input, camera: &Camera, delta_seconds: f32) {
-        self.player.wish(wish_direction(input, camera));
-        self.player.set_sprinting(input.keys.sprint);
+        let wish = wish_direction(input, camera);
+        let sprint = input.keys.sprint;
 
-        if input.keys.jump {
-            self.player.jump();
+        // The jump is an edge and not a state: holding the key down is
+        // not a request to jump on every tick. The edge waits for a
+        // tick to take it, so a frame that runs no ticks does not
+        // swallow it.
+        if input.keys.jump && !self.jump_held {
+            self.jump_pending = true;
         }
+        self.jump_held = input.keys.jump;
 
         self.accumulator += delta_seconds.min(0.25);
         while self.accumulator >= FIXED_STEP {
+            self.seq += 1;
+            let jump = self.jump_pending;
+            self.jump_pending = false;
+
+            let player_input = PlayerInput {
+                seq: self.seq,
+                wish,
+                jump,
+                sprint,
+            };
+            self.apply(&player_input);
             self.player.update(&mut self.physics, FIXED_STEP);
+
+            // The prediction, and what it says about where the player
+            // is. The comparison the reconciliation makes is between
+            // this and the server's answer for the same input.
+            let predicted = self.player.position(&self.physics);
+            self.history.record(player_input, predicted);
+            self.unsent.push(player_input);
+
             self.accumulator -= FIXED_STEP;
+        }
+    }
+
+    /// The inputs produced since the client last spoke to the server.
+    pub fn take_unsent(&mut self) -> Vec<PlayerInput> {
+        std::mem::take(&mut self.unsent)
+    }
+
+    /// Put inputs back at the front of the queue.
+    ///
+    /// A request that did not reach the server has not been *sent*: the
+    /// server has not seen those inputs, and the player it owns is
+    /// still waiting for them. Dropping them would leave the two
+    /// simulations permanently apart — the client would have applied
+    /// inputs the server never heard of — so a failed request puts its
+    /// inputs back and tries again.
+    pub fn unsend(&mut self, inputs: &[PlayerInput]) {
+        if inputs.is_empty() {
+            return;
+        }
+        let mut restored = inputs.to_vec();
+        restored.append(&mut self.unsent);
+        self.unsent = restored;
+    }
+
+    /// How many inputs are still waiting for the server's answer.
+    pub fn in_flight(&self) -> usize {
+        self.history.in_flight()
+    }
+
+    /// The last input the client produced.
+    pub fn produced(&self) -> u32 {
+        self.history.produced()
+    }
+
+    /// The last input the server confirmed.
+    pub fn acknowledged(&self) -> u32 {
+        self.history.acknowledged()
+    }
+
+    /// The server has spoken: correct the prediction toward it.
+    ///
+    /// The correction is a rewind and a replay: the player's state is
+    /// put back to the server's answer and the inputs the server has
+    /// not seen are played again on top of it. The result is the
+    /// prediction the client *should* have made, and the difference
+    /// between it and the prediction it did make is what the camera
+    /// eases away.
+    pub fn reconcile(&mut self, state: &PlayerState) -> Reconciliation {
+        // The fair comparison: the server's answer is about an input
+        // the client has already produced, so the client's own answer
+        // for that same input is what it is compared with.
+        let error = self
+            .history
+            .predicted_at(state.last_input)
+            .map(|predicted| distance(predicted, state.position))
+            .unwrap_or(0.0);
+        self.error = error;
+
+        if !self.reconcile {
+            // The negative control: the client hears the server and
+            // does nothing about it. Its own guess is the only truth
+            // the player has, and the two drift apart.
+            self.history.acknowledge(state.last_input);
+            self.last = Reconciliation::Ignored { error };
+            return self.last;
+        }
+
+        let before = self.player.position(&self.physics);
+        self.player.restore(
+            &mut self.physics,
+            state.position,
+            state.velocity,
+            state.grounded,
+        );
+        let pending = self.history.acknowledge(state.last_input);
+        for sent in pending {
+            self.apply(&sent.input);
+            self.player.update(&mut self.physics, FIXED_STEP);
+            // The replay is the client's own answer for this input, on
+            // the corrected trajectory. The record has to say so.
+            let position = self.player.position(&self.physics);
+            self.history.repredict(sent.input.seq, position);
+        }
+        let after = self.player.position(&self.physics);
+
+        self.last = decide(error);
+        match self.last {
+            // Too far to ease: the camera goes where the player is.
+            Reconciliation::Snapped { .. } => self.offset.clear(),
+            _ => {
+                let shift = [
+                    before[0] - after[0],
+                    before[1] - after[1],
+                    before[2] - after[2],
+                ];
+                self.offset.shifted(shift);
+            }
+        }
+        self.last
+    }
+
+    /// Where the client's own prediction put the player after the input
+    /// numbered `seq`.
+    ///
+    /// This is the client's own answer for a particular input, and it
+    /// is what the server's answer for the *same* input is compared
+    /// with. Comparing the server's answer with the client's answer
+    /// for a *later* input compares two different moments and looks
+    /// like a disagreement when there is none.
+    pub fn predicted_at(&self, seq: u32) -> Option<[f32; 3]> {
+        self.history.predicted_at(seq)
+    }
+
+    /// What the client last did about a difference.
+    pub fn last_reconciliation(&self) -> Reconciliation {
+        self.last
+    }
+
+    /// How far apart the prediction and the server's answer were.
+    pub fn error(&self) -> f32 {
+        self.error
+    }
+
+    /// Let the camera's correction ease away.
+    pub fn ease(&mut self, delta_seconds: f32) {
+        self.offset.decay(delta_seconds);
+    }
+
+    /// Apply an input to the prediction.
+    fn apply(&mut self, input: &PlayerInput) {
+        self.player.wish(input.wish);
+        self.player.set_sprinting(input.sprint);
+        if input.jump {
+            self.player.jump();
         }
     }
 }
@@ -180,5 +395,241 @@ mod tests {
         let camera = Camera::default();
         let input = Input::default();
         assert_eq!(wish_direction(&input, &camera), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_player_starts_exactly_where_it_is_put() {
+        let player = LocalPlayer::at([8.0, 24.0, 8.0]);
+        let feet = player.position();
+        assert!(
+            (feet[0] - 8.0).abs() < 0.001
+                && (feet[1] - 24.0).abs() < 0.001
+                && (feet[2] - 8.0).abs() < 0.001,
+            "the player is at {feet:?}"
+        );
+    }
+
+    #[test]
+    fn a_frame_produces_one_input_per_tick() {
+        let mut player = LocalPlayer::at([8.0, 24.0, 8.0]);
+        let camera = Camera::default();
+        let input = Input::default();
+
+        // Six ticks' worth of time.
+        player.update(&input, &camera, 6.0 * FIXED_STEP);
+        let unsent = player.take_unsent();
+        assert_eq!(unsent.len(), 6, "six ticks, six inputs");
+        assert_eq!(unsent[0].seq, 1);
+        assert_eq!(unsent[5].seq, 6);
+    }
+
+    #[test]
+    fn the_inputs_are_numbered_and_never_repeat() {
+        let mut player = LocalPlayer::at([8.0, 24.0, 8.0]);
+        let camera = Camera::default();
+        let input = Input::default();
+
+        player.update(&input, &camera, 3.0 * FIXED_STEP);
+        let first = player.take_unsent();
+        player.update(&input, &camera, 3.0 * FIXED_STEP);
+        let second = player.take_unsent();
+
+        assert_eq!(first[0].seq, 1);
+        assert_eq!(second[0].seq, 4, "the numbering carries on");
+        assert_eq!(player.produced(), 6);
+    }
+
+    #[test]
+    fn a_jump_is_an_edge_and_not_a_state() {
+        let mut player = LocalPlayer::at([8.0, 24.0, 8.0]);
+        let camera = Camera::default();
+        let mut input = Input::default();
+        input.keys.jump = true;
+
+        // The key is held down for a whole second: the player jumps
+        // once, not sixty times.
+        player.update(&input, &camera, 1.0);
+        let unsent = player.take_unsent();
+        let jumps = unsent.iter().filter(|i| i.jump).count();
+        assert_eq!(
+            jumps, 1,
+            "the key was held for a second and jumped {jumps} times"
+        );
+    }
+
+    #[test]
+    fn a_jump_that_arrives_between_ticks_is_not_swallowed() {
+        let mut player = LocalPlayer::at([8.0, 24.0, 8.0]);
+        let camera = Camera::default();
+        let mut input = Input::default();
+
+        // A frame that runs no ticks at all — the key is pressed and
+        // released between two frames.
+        input.keys.jump = true;
+        player.update(&input, &camera, 0.001);
+        assert!(player.take_unsent().is_empty(), "no tick ran");
+
+        player.update(&input, &camera, 2.0 * FIXED_STEP);
+        let unsent = player.take_unsent();
+        assert!(
+            unsent.iter().any(|i| i.jump),
+            "the jump was swallowed by the frame that ran no ticks"
+        );
+    }
+
+    #[test]
+    fn the_server_answer_is_taken_over_the_clients_own_guess() {
+        // The negative control, in miniature: the client hears the
+        // server and jumps to where the server says it is.
+        let mut player = LocalPlayer::at([8.0, 24.0, 8.0]);
+        let camera = Camera::default();
+        let mut input = Input::default();
+        input.keys.forward = true;
+
+        player.update(&input, &camera, 1.0);
+        let unsent = player.take_unsent();
+        let last = unsent.last().expect("there were inputs").seq;
+
+        // The server says the player is somewhere else entirely.
+        let state = PlayerState {
+            tick: 60,
+            last_input: last,
+            position: [20.0, 24.0, 8.0],
+            velocity: [0.0, 0.0, 0.0],
+            grounded: true,
+        };
+        let outcome = player.reconcile(&state);
+
+        assert!(
+            matches!(outcome, Reconciliation::Snapped { .. }),
+            "{outcome:?}"
+        );
+        let feet = player.position();
+        assert!(
+            (feet[0] - 20.0).abs() < 0.01,
+            "the player is at {feet:?} and the server said 20"
+        );
+    }
+
+    #[test]
+    fn a_client_that_does_not_reconcile_keeps_its_own_guess() {
+        // The other half of the negative control: with the correction
+        // switched off, the two disagree and the client stays where it
+        // thinks it is.
+        let mut player = LocalPlayer::at([8.0, 24.0, 8.0]);
+        player.set_reconcile(false);
+        let camera = Camera::default();
+        let mut input = Input::default();
+        input.keys.forward = true;
+
+        player.update(&input, &camera, 1.0);
+        let unsent = player.take_unsent();
+        let last = unsent.last().expect("there were inputs").seq;
+        let before = player.position();
+
+        let state = PlayerState {
+            tick: 60,
+            last_input: last,
+            position: [20.0, 24.0, 8.0],
+            velocity: [0.0, 0.0, 0.0],
+            grounded: true,
+        };
+        let outcome = player.reconcile(&state);
+
+        assert!(
+            matches!(outcome, Reconciliation::Ignored { .. }),
+            "the outcome was {outcome:?}"
+        );
+        let after = player.position();
+        assert!(
+            (after[0] - before[0]).abs() < 0.001,
+            "the client moved to {after:?} and should not have"
+        );
+    }
+
+    #[test]
+    fn a_request_that_failed_is_sent_again() {
+        // A request that did not reach the server has not been sent.
+        // Dropping its inputs would leave the two simulations
+        // permanently apart: the client would have applied inputs the
+        // server never heard of.
+        let mut player = LocalPlayer::at([8.0, 24.0, 8.0]);
+        let camera = Camera::default();
+        player.update(&Input::default(), &camera, 3.0 * FIXED_STEP);
+
+        let lost = player.take_unsent();
+        assert_eq!(lost.len(), 3, "three inputs were produced");
+
+        // The request failed. The inputs go back.
+        player.unsend(&lost);
+
+        let again = player.take_unsent();
+        assert_eq!(again.len(), 3, "the inputs were dropped instead of kept");
+        assert_eq!(again[0].seq, lost[0].seq, "and they came back in order");
+        assert_eq!(again[2].seq, lost[2].seq);
+    }
+
+    #[test]
+    fn a_failed_request_keeps_its_place_in_the_queue() {
+        // The inputs that failed have to go back *in front*: an input
+        // that reaches the server after a later one would make the
+        // server's order and the client's order disagree.
+        let mut player = LocalPlayer::at([8.0, 24.0, 8.0]);
+        let camera = Camera::default();
+        player.update(&Input::default(), &camera, 3.0 * FIXED_STEP);
+
+        let lost = player.take_unsent();
+        player.update(&Input::default(), &camera, 3.0 * FIXED_STEP);
+        player.unsend(&lost);
+
+        let again = player.take_unsent();
+        let numbers: Vec<u32> = again.iter().map(|input| input.seq).collect();
+        assert_eq!(
+            numbers,
+            vec![1, 2, 3, 4, 5, 6],
+            "the queue is out of order: {numbers:?}"
+        );
+    }
+
+    #[test]
+    fn a_correction_updates_the_clients_own_answers() {
+        // After a correction the client's record holds the answers from
+        // the corrected trajectory. If it did not, every later
+        // disagreement would be measured against a trajectory the
+        // client has already abandoned, and the error would never come
+        // back down.
+        let mut player = LocalPlayer::at([8.0, 24.0, 8.0]);
+        let camera = Camera::default();
+        let mut input = Input::default();
+        input.keys.forward = true;
+
+        player.update(&input, &camera, 1.0);
+        let unsent = player.take_unsent();
+        let last = unsent.last().expect("there were inputs").seq;
+
+        // The server says the player is somewhere else entirely, and
+        // has seen every input but the last.
+        let state = PlayerState {
+            tick: 60,
+            last_input: last - 1,
+            position: [20.0, 24.0, 8.0],
+            velocity: [0.0, 0.0, 0.0],
+            grounded: true,
+        };
+        player.reconcile(&state);
+
+        // The client's own answer for the input the server has not
+        // seen is now the replayed one: it starts from the server's
+        // answer, not from the old guess.
+        let replayed = player.predicted_at(last);
+        assert!(
+            replayed.is_some(),
+            "the client's answer for the replayed input is missing"
+        );
+        let replayed = replayed.expect("there is an answer");
+        assert!(
+            replayed[0] > 19.0,
+            "the replayed answer is {replayed:?} and does not start from the server's answer"
+        );
     }
 }

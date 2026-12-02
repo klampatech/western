@@ -10,17 +10,32 @@
 //! the world — it generates the real terrain with the real generator and
 //! encodes it with the real wire format, so what the client draws is what
 //! the game would draw.
+//!
+//! **It owns the player too.** The routes under `/player/` are the
+//! authority model of **D30**: a client joins, asks the server where it
+//! is, tells the server what it wants to do, and is told where the
+//! player actually is. The transport here is plain HTTP because the dev
+//! server is plain HTTP — the *model* is what this milestone is about,
+//! and the model does not change when the transport does.
 
-use std::collections::HashMap;
 use std::error::Error;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use western_core::BlockId;
 use western_core::atlas::AtlasManifest;
-use western_core::protocol::{BlockEntry, BlockTable, chunk_from_flat};
+use western_core::player::{JoinRequest, decode_inputs};
+use western_core::protocol::{BlockEntry, BlockTable};
+use western_sim::TickRate;
 
 use western_world::chunk::ChunkPos;
-use western_world::terrain::{self, TerrainMaterials, TerrainParams};
+use western_world::terrain::{TerrainMaterials, TerrainParams};
+
+use crate::player::ServerWorld;
+use crate::world::World;
 
 /// Where the server finds everything.
 pub struct Options {
@@ -64,52 +79,32 @@ struct Assets {
     world_json: Vec<u8>,
 }
 
-/// The world, generated on demand and remembered.
-///
-/// The client asks for the chunks around where it is, so the server
-/// has to be able to produce any chunk, not just the one it started
-/// with. Generating a chunk is not free, and the client asks for the
-/// same chunks again every time it walks back over them, so the
-/// generated chunks are kept.
-struct World {
-    materials: TerrainMaterials,
-    params: TerrainParams,
-    cache: HashMap<ChunkPos, Vec<u8>>,
-}
-
-impl World {
-    fn new(materials: TerrainMaterials, params: TerrainParams) -> World {
-        World {
-            materials,
-            params,
-            cache: HashMap::new(),
-        }
-    }
-
-    /// The encoded chunk at a position.
-    fn chunk(&mut self, pos: ChunkPos) -> Vec<u8> {
-        if let Some(bytes) = self.cache.get(&pos) {
-            return bytes.clone();
-        }
-        let chunk = terrain::generate_chunk(pos, &self.params, &self.materials);
-        let flat = chunk.to_flat();
-
-        let mut palette: Vec<u16> = Vec::new();
-        for id in &flat {
-            if !palette.contains(id) {
-                palette.push(*id);
-            }
-        }
-        let wire = chunk_from_flat(pos.x, pos.z, &flat, &palette);
-        let bytes = wire.encode();
-        self.cache.insert(pos, bytes.clone());
-        bytes
-    }
-}
-
 /// Serve until the process is stopped.
 pub fn serve(options: Options) -> Result<(), Box<dyn Error + Send + Sync>> {
     let (assets, world) = build_assets(&options)?;
+    let server_world = Arc::new(ServerWorld::new(world, TickRate::DEFAULT));
+
+    // The tick: the server's own clock. The players are simulated here,
+    // not in the request handler, because a player that only moves when
+    // somebody asks about it is a player that stutters.
+    let running = Arc::new(AtomicBool::new(true));
+    let ticker = {
+        let world = server_world.clone();
+        let running = running.clone();
+        thread::spawn(move || {
+            let step = Duration::from_secs_f64(1.0 / 60.0);
+            while running.load(Ordering::Relaxed) {
+                let start = Instant::now();
+                world.tick();
+                // The tick is a fixed step, so the clock does not drift
+                // with the work: a slow tick costs time, not accuracy.
+                let elapsed = start.elapsed();
+                if let Some(rest) = step.checked_sub(elapsed) {
+                    thread::sleep(rest);
+                }
+            }
+        })
+    };
 
     println!(
         "western server: serving {} on http://{}/ — chunk {:?}",
@@ -119,46 +114,8 @@ pub fn serve(options: Options) -> Result<(), Box<dyn Error + Send + Sync>> {
     );
 
     let server = tiny_http::Server::http(&options.addr)?;
-    let mut world = world;
-    for request in server.incoming_requests() {
-        let url = request.url().to_string();
-        let mut parts = url.splitn(2, '?');
-        let path = parts.next().unwrap_or("/").to_string();
-        let query = parts.next().unwrap_or("");
-
-        // The CLIENT's own files are re-read on every request. They
-        // change every time the client is rebuilt, and a dev server
-        // that serves the build it read at startup lets you sit and
-        // debug a bug you already fixed — which is a whole wasted
-        // afternoon, because everything looks plausible.
-        //
-        // The world is not re-read: the terrain does not change while
-        // the server runs, and generating it is the expensive part.
-        let (data, content_type) = match path.as_str() {
-            "/" | "/index.html" => (
-                read_fresh(&options.index_path, &assets.index),
-                "text/html; charset=utf-8",
-            ),
-            "/western_client.js" => (
-                read_fresh(&options.glue_path, &assets.glue),
-                "text/javascript; charset=utf-8",
-            ),
-            "/western_client_bg.wasm" => (
-                read_fresh(&options.wasm_path, &assets.wasm),
-                "application/wasm",
-            ),
-            "/atlas.json" => (assets.manifest_json.clone(), "application/json"),
-            "/atlas.rgba" => (assets.atlas_rgba.clone(), "application/octet-stream"),
-            "/world.json" => (assets.world_json.clone(), "application/json"),
-            // The world is generated on demand: the client asks for
-            // the chunks around where it is, so the server has to be
-            // able to produce any chunk in the grid.
-            "/chunk.bin" => (
-                world.chunk(chunk_position(query, options.chunk)),
-                "application/octet-stream",
-            ),
-            _ => (b"not found\n".to_vec(), "text/plain"),
-        };
+    for mut request in server.incoming_requests() {
+        let (data, content_type) = handle(&mut request, &server_world, &assets, &options);
 
         let mut response = tiny_http::Response::from_data(data);
         if let Ok(header) =
@@ -176,7 +133,118 @@ pub fn serve(options: Options) -> Result<(), Box<dyn Error + Send + Sync>> {
         }
         let _ = request.respond(response);
     }
+
+    running.store(false, Ordering::Relaxed);
+    let _ = ticker.join();
     Ok(())
+}
+
+/// Answer one request.
+///
+/// The body is read only for the routes that take one, and it is read
+/// through the request's own reader so that the request can still be
+/// answered afterwards.
+fn handle(
+    request: &mut tiny_http::Request,
+    server: &ServerWorld,
+    assets: &Assets,
+    options: &Options,
+) -> (Vec<u8>, &'static str) {
+    let url = request.url().to_string();
+    let mut parts = url.splitn(2, '?');
+    let path = parts.next().unwrap_or("/").to_string();
+    let query = parts.next().unwrap_or("");
+
+    let body = if path.starts_with("/player/") {
+        let mut body = Vec::new();
+        let _ = request.as_reader().read_to_end(&mut body);
+        body
+    } else {
+        Vec::new()
+    };
+
+    // The CLIENT's own files are re-read on every request. They
+    // change every time the client is rebuilt, and a dev server
+    // that serves the build it read at startup lets you sit and
+    // debug a bug you already fixed — which is a whole wasted
+    // afternoon, because everything looks plausible.
+    //
+    // The world is not re-read: the terrain does not change while
+    // the server runs, and generating it is the expensive part.
+    match path.as_str() {
+        "/" | "/index.html" => (
+            read_fresh(&options.index_path, &assets.index),
+            "text/html; charset=utf-8",
+        ),
+        "/western_client.js" => (
+            read_fresh(&options.glue_path, &assets.glue),
+            "text/javascript; charset=utf-8",
+        ),
+        "/western_client_bg.wasm" => (
+            read_fresh(&options.wasm_path, &assets.wasm),
+            "application/wasm",
+        ),
+        "/atlas.json" => (assets.manifest_json.clone(), "application/json"),
+        "/atlas.rgba" => (assets.atlas_rgba.clone(), "application/octet-stream"),
+        "/world.json" => (assets.world_json.clone(), "application/json"),
+        // The world is generated on demand: the client asks for
+        // the chunks around where it is, so the server has to be
+        // able to produce any chunk in the grid.
+        "/chunk.bin" => (
+            server.chunk_bytes(chunk_position(query, options.chunk)),
+            "application/octet-stream",
+        ),
+
+        // The player's own routes. The client asks to join, says what
+        // it wants to do, and is told where the player is.
+        "/player/join" => {
+            let wanted: JoinRequest = match serde_json::from_slice(&body) {
+                Ok(wanted) => wanted,
+                Err(why) => {
+                    return (
+                        format!("{{\"error\":\"{why}\"}}").into_bytes(),
+                        "application/json",
+                    );
+                }
+            };
+            match server.join(&wanted) {
+                Some(reply) => (
+                    serde_json::to_vec(&reply).unwrap_or_default(),
+                    "application/json",
+                ),
+                None => (
+                    b"{\"error\":\"there is no ground there\"}".to_vec(),
+                    "application/json",
+                ),
+            }
+        }
+        "/player/input" => {
+            let Some(id) = query_id(query) else {
+                return (b"no client id".to_vec(), "text/plain; charset=utf-8");
+            };
+            let inputs = match decode_inputs(&body) {
+                Ok(inputs) => inputs,
+                Err(why) => {
+                    return (format!("{why}").into_bytes(), "text/plain; charset=utf-8");
+                }
+            };
+            for input in inputs {
+                server.input(id, input);
+            }
+            match server.state(id) {
+                Some(state) => (state.encode(), "application/octet-stream"),
+                None => (b"no such player".to_vec(), "text/plain; charset=utf-8"),
+            }
+        }
+        "/player/roster" => {
+            let Some(id) = query_id(query) else {
+                return (b"no client id".to_vec(), "text/plain; charset=utf-8");
+            };
+            (server.roster(id).encode(), "application/octet-stream")
+        }
+
+        _ => (b"not found\n".to_vec(), "text/plain"),
+    }
 }
 
 /// Read a file fresh, falling back to the copy read at startup.
@@ -247,22 +315,31 @@ fn terrain_materials(manifest: &AtlasManifest) -> TerrainMaterials {
     }
 }
 
+/// The value of a key in a query string.
+///
+/// `/chunk.bin?x=3&z=-2` is the chunk at (3, -2); `/player/input?id=4`
+/// is the input for the client numbered 4.
+fn query_value<'a>(query: &'a str, key: &str) -> Option<&'a str> {
+    query
+        .split('&')
+        .find_map(|pair| pair.strip_prefix(key))
+        .and_then(|pair| pair.strip_prefix('='))
+}
+
 /// Read a chunk position out of a query string.
 ///
-/// `/chunk.bin?x=3&z=-2` is the chunk at (3, -2); a request with no
-/// position is the chunk the server was started with.
+/// A request with no position is the chunk the server was started with.
 fn chunk_position(query: &str, fallback: (i32, i32)) -> ChunkPos {
-    let value = |key: &str| {
-        query
-            .split('&')
-            .find_map(|pair| pair.strip_prefix(key))
-            .and_then(|pair| pair.strip_prefix('='))
-            .and_then(|raw| raw.trim().parse::<i32>().ok())
-    };
+    let value = |key: &str| query_value(query, key).and_then(|raw| raw.trim().parse::<i32>().ok());
     ChunkPos::new(
         value("x").unwrap_or(fallback.0),
         value("z").unwrap_or(fallback.1),
     )
+}
+
+/// Read a client id out of a query string.
+fn query_id(query: &str) -> Option<u32> {
+    query_value(query, "id").and_then(|raw| raw.trim().parse::<u32>().ok())
 }
 
 /// Decode a PNG into raw RGBA bytes.
@@ -330,7 +407,7 @@ mod tests {
         assert!(!assets.atlas_rgba.is_empty(), "no atlas pixels");
 
         // The chunk must decode back into exactly one chunk's worth.
-        let bytes = world.chunk(ChunkPos::new(0, 0));
+        let bytes = world.wire(ChunkPos::new(0, 0));
         let wire = western_core::protocol::ChunkWire::decode(&bytes).unwrap();
         let flat = western_core::protocol::chunk_to_flat(&wire).unwrap();
         assert_eq!(flat.len(), 16 * 128 * 16);
@@ -371,7 +448,7 @@ mod tests {
             ChunkPos::new(3, -2),
             ChunkPos::new(-7, 11),
         ] {
-            let bytes = world.chunk(pos);
+            let bytes = world.wire(pos);
             let wire = western_core::protocol::ChunkWire::decode(&bytes).unwrap();
             assert_eq!(wire.pos_x, pos.x, "the chunk knows where it is");
             assert_eq!(wire.pos_z, pos.z, "the chunk knows where it is");
@@ -384,6 +461,14 @@ mod tests {
         assert_eq!(chunk_position("z=5", (0, 0)), ChunkPos::new(0, 5));
         // No position at all is the chunk the server started with.
         assert_eq!(chunk_position("", (7, 8)), ChunkPos::new(7, 8));
+    }
+
+    #[test]
+    fn the_query_string_asks_for_a_client() {
+        assert_eq!(query_id("id=4"), Some(4));
+        assert_eq!(query_id("x=1&id=9"), Some(9));
+        assert_eq!(query_id(""), None);
+        assert_eq!(query_id("id=nope"), None);
     }
 
     #[test]
@@ -408,8 +493,8 @@ mod tests {
         };
 
         for z in [0usize, 5, 11] {
-            let left = world.chunk(ChunkPos::new(0, 0));
-            let right = world.chunk(ChunkPos::new(1, 0));
+            let left = world.wire(ChunkPos::new(0, 0));
+            let right = world.wire(ChunkPos::new(1, 0));
             let a = height_of(&left, 15, z);
             let b = height_of(&right, 0, z);
             assert!(
@@ -429,5 +514,23 @@ mod tests {
             table.material_of(BlockId::from_raw(1)).is_some(),
             "a material"
         );
+    }
+
+    #[test]
+    fn the_server_answers_a_join_with_a_player_and_a_position() {
+        // The route, end to end, without a browser: the client's first
+        // move is to ask the server where it is.
+        let options = repo_options();
+        let (_assets, world) = build_assets(&options).expect("the assets build");
+        let server = ServerWorld::new(world, TickRate::DEFAULT);
+
+        let wanted = JoinRequest {
+            x: 8.0,
+            z: 8.0,
+            desync: 0.0,
+        };
+        let reply = server.join(&wanted).expect("the player joins");
+        assert_eq!(reply.id, 1);
+        assert!(reply.position[1] > 1.0);
     }
 }

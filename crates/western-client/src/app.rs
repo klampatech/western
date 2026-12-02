@@ -1,6 +1,6 @@
 //! The browser client: the wasm app that boots, fetches, meshes and draws.
 //!
-//! This is the first thing a human can run. It does four things and stops:
+//! This is the first thing a human can run. It does five things and stops:
 //!
 //! 1. Fetches the world from the server — the atlas manifest, the block
 //!    table, the chunk, the atlas pixels. **It never generates any of
@@ -8,11 +8,22 @@
 //! 2. Meshes the chunk into geometry.
 //! 3. Draws it with one sun.
 //! 4. Lets the player walk around it.
+//! 5. **Asks the server where the player is**, and corrects its own
+//!    prediction toward the answer.
+//!
+//! The fifth is the important one. The client predicts the player so
+//! that the controls feel instant, and the prediction is a guess: the
+//! server owns the player, and a guess that is never checked is a
+//! second source of truth. So the client tells the server what it wants
+//! to do, and the server tells it where the player is; the client
+//! rewinds to that answer and replays what the server has not seen.
 //!
 //! Everything here is browser-only. The parts that are not — the mesher,
-//! the camera, the wire format — are plain Rust and are tested natively.
+//! the camera, the wire format, the reconciliation — are plain Rust and
+//! are tested natively.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use wasm_bindgen::prelude::*;
@@ -22,18 +33,31 @@ use web_sys::{HtmlCanvasElement, KeyboardEvent, MouseEvent};
 use std::collections::BTreeSet;
 
 use western_core::atlas::AtlasManifest;
+use western_core::player::RemotePlayer;
+use western_core::player::{JoinReply, JoinRequest, PlayerInput, PlayerRoster, PlayerState};
 use western_core::protocol::BlockTable;
 use western_world::chunk::ChunkPos;
 
 use crate::camera::{Camera, Input, look};
+use crate::figure::player_mesh;
+use crate::mesher::Sun;
 use crate::player::LocalPlayer;
 use crate::render::webgl2::WebGl2Renderer;
-use crate::render::{ChunkMesh, RenderFrame, Renderer};
+use crate::render::{ChunkMesh, PlayerMesh, RenderFrame, Renderer};
 use crate::stream::STREAM_RADIUS;
 use crate::stream::{ChunkPlan, Geometry, chunk_at};
 use crate::world::ClientWorld;
 
-/// How many chunks around the camera the client keeps.
+/// How often the client tells the server what it wants to do, in
+/// seconds.
+///
+/// The inputs are not dropped — they are queued and sent in a run — so
+/// this is how often the client *speaks*, not how often the player
+/// thinks.
+const SEND_INTERVAL: f64 = 0.05;
+
+/// How often the client asks who else is in the world, in seconds.
+const ROSTER_INTERVAL: f64 = 0.1;
 
 /// Start the client.
 #[wasm_bindgen(start)]
@@ -66,6 +90,70 @@ fn log(message: &str) {
             }
         }
     }
+}
+
+/// Write a line to the page's authority panel, if it has one.
+fn panel(id: &str, text: &str) {
+    if let Some(document) = web_sys::window().and_then(|w| w.document())
+        && let Some(element) = document.get_element_by_id(id)
+    {
+        element.set_inner_html(text);
+    }
+}
+
+/// The other players, and the geometry to draw them with.
+///
+/// The geometry is rebuilt when a player moves, and the revision says
+/// so: a renderer that watches only the number of quads cannot tell
+/// "the same player" from "the same player somewhere else".
+#[derive(Default)]
+struct Others {
+    /// Where each player is, according to the server.
+    roster: Vec<RemotePlayer>,
+    /// The revision of each player's geometry, and the position it was
+    /// built for.
+    built: HashMap<u32, (u64, [f32; 3])>,
+    /// The next revision number.
+    revision: u64,
+}
+
+impl Others {
+    /// The server says who else is here.
+    fn set_roster(&mut self, roster: Vec<RemotePlayer>) {
+        self.roster = roster;
+    }
+
+    /// The geometry to draw the other players with.
+    fn meshes(&mut self, tile: u32) -> Vec<PlayerMesh> {
+        let sun = Sun::default();
+        let mut out = Vec::with_capacity(self.roster.len());
+        for remote in self.roster.clone() {
+            let stored = self.built.get(&remote.id).copied();
+            let revision = match stored {
+                Some((revision, position)) if position == remote.position => revision,
+                _ => {
+                    self.revision += 1;
+                    self.revision
+                }
+            };
+            self.built.insert(remote.id, (revision, remote.position));
+            out.push(PlayerMesh {
+                id: remote.id,
+                revision,
+                mesh: Rc::new(player_mesh(remote.position, tile, &sun)),
+            });
+        }
+        out
+    }
+}
+
+/// When the client last spoke to the server.
+#[derive(Default)]
+struct Net {
+    /// When the inputs were last sent.
+    sent_at: f64,
+    /// When the roster was last asked for.
+    roster_at: f64,
 }
 
 async fn boot() -> Result<(), String> {
@@ -108,17 +196,6 @@ async fn boot() -> Result<(), String> {
     *drawn.borrow_mut() = geometry.borrow().chunks();
     log("the first chunk is here");
 
-    // The player is put on the ground of the first chunk, so there is
-    // something to stand on from the very first frame.
-    let player = Rc::new(RefCell::new(LocalPlayer::new([8.0, 24.0, 8.0])));
-    log("the player is on the ground");
-    {
-        let w = world.borrow();
-        if let Some(chunk) = w.chunk(centre) {
-            player.borrow_mut().on_chunk(centre, chunk);
-        }
-    }
-
     // What came out of the mesher, in numbers. A black screen is either
     // a dark texture or a dark light, and the difference is one line of
     // logging rather than an afternoon of guessing.
@@ -157,7 +234,7 @@ async fn boot() -> Result<(), String> {
         ));
     }
 
-    let mut renderer = WebGl2Renderer::new(&canvas, manifest).map_err(|e| e.to_string())?;
+    let mut renderer = WebGl2Renderer::new(&canvas, manifest.clone()).map_err(|e| e.to_string())?;
 
     // ?debug=1 shows the atlas, 2 the light, 3 the texture coordinates.
     // It is the difference between guessing and knowing.
@@ -248,16 +325,37 @@ async fn boot() -> Result<(), String> {
             camera.forward()
         ));
     }
-    // The player stands on the ground under the camera, so the game
-    // opens in the country rather than in the air.
-    let spawn = {
-        let cam = camera.borrow();
-        let x = cam.position.x as i32;
-        let z = cam.position.z as i32;
-        let ground = world.borrow().surface_height(x, z).unwrap_or(22);
-        [cam.position.x, (ground + 1) as f32, cam.position.z]
+
+    // **The server owns the player.** The client asks to join, and the
+    // server answers with a player and the authoritative place for it.
+    // The client's prediction starts there — not where the client
+    // thought it was going to start.
+    //
+    // The client asks for a *column*, not a position: the server decides
+    // where in that column the player stands.
+    let wanted = JoinRequest {
+        x: camera.borrow().position.x,
+        z: camera.borrow().position.z,
+        // ?desync=3 makes the server *lie* about this player by three
+        // blocks. It is the negative control: the way to prove the
+        // client really follows the server is to see the server lie.
+        desync: query_number("desync").unwrap_or(0.0),
     };
-    let player = Rc::new(RefCell::new(LocalPlayer::new(spawn)));
+    let reply: JoinReply = join(&wanted).await?;
+    log(&format!(
+        "joined as client {} — the server puts the player at {:?}",
+        reply.id, reply.position
+    ));
+
+    // The client's prediction starts exactly where the server says the
+    // player is.
+    let player = Rc::new(RefCell::new(LocalPlayer::at(reply.position)));
+    // ?reconcile=0 turns the correction off. The other half of the
+    // negative control: with it off, the client's own guess is the only
+    // truth the player has.
+    player
+        .borrow_mut()
+        .set_reconcile(!query_is("reconcile", "0"));
     {
         let w = world.borrow();
         if let Some(chunk) = w.chunk(centre) {
@@ -281,11 +379,23 @@ async fn boot() -> Result<(), String> {
         );
     }
 
+    // The body the other players are drawn with.
+    let tile = manifest
+        .pick_tile("adobe_plaster", 0, 0, 0)
+        .or_else(|| manifest.pick_tile("red_rock", 0, 0, 0))
+        .unwrap_or(0);
+
     let input = Rc::new(RefCell::new(Input::default()));
     wire_input(&canvas, &input);
 
     let renderer = Rc::new(RefCell::new(renderer));
     resize(&canvas, &renderer);
+
+    // The server's last answer, and who else is here.
+    let authority: Rc<RefCell<Option<PlayerState>>> = Rc::new(RefCell::new(None));
+    let others: Rc<RefCell<Others>> = Rc::new(RefCell::new(Others::default()));
+    let net: Rc<RefCell<Net>> = Rc::new(RefCell::new(Net::default()));
+
     loop_frames(
         window.clone(),
         renderer,
@@ -298,13 +408,18 @@ async fn boot() -> Result<(), String> {
         plan,
         centre,
         canvas.clone(),
+        reply.id,
+        authority,
+        others,
+        net,
+        tile,
+        query_is("others", "0"),
     );
 
     Ok(())
 }
 
-/// Read the camera's position and target out of the URL, if they are
-/// there.
+/// Read a camera override out of the URL, if there is one.
 fn camera_from_url(fallback_from: glam::Vec3, fallback_look: (i32, i32, i32)) -> Option<Camera> {
     let search = web_sys::window()?.location().search().ok()?;
     let numbers = |key: &str| -> Option<[f32; 3]> {
@@ -337,12 +452,59 @@ fn camera_from_url(fallback_from: glam::Vec3, fallback_look: (i32, i32, i32)) ->
     ))
 }
 
+/// Read a number out of the URL's query string.
+///
+/// The key is given **without** its `=`, because the value is what
+/// follows it: `?desync=3` is the key `desync` and the value `3`.
+fn query_number(key: &str) -> Option<f32> {
+    let search = web_sys::window()?.location().search().ok()?;
+    search
+        .trim_start_matches('?')
+        .split('&')
+        .find_map(|pair| pair.strip_prefix(key))
+        .and_then(|pair| pair.strip_prefix('='))
+        .and_then(|value| value.trim().parse::<f32>().ok())
+}
+
+/// Is a key in the URL set to a value?
+fn query_is(key: &str, value: &str) -> bool {
+    let Some(search) = web_sys::window().and_then(|w| w.location().search().ok()) else {
+        return false;
+    };
+    search
+        .trim_start_matches('?')
+        .split('&')
+        .any(|pair| pair == format!("{key}={value}"))
+}
+
 /// Fetch one chunk from the server.
 async fn fetch_chunk(pos: ChunkPos) -> Result<western_core::protocol::ChunkWire, String> {
     let path = format!("/chunk.bin?x={}&z={}", pos.x, pos.z);
     let bytes = fetch(&path).await?;
     western_core::protocol::ChunkWire::decode(&bytes)
         .map_err(|e| format!("the chunk at {}, {} did not decode: {e}", pos.x, pos.z))
+}
+
+/// Ask the server for a player.
+async fn join(request: &JoinRequest) -> Result<JoinReply, String> {
+    let body = serde_json::to_vec(request).map_err(|e| format!("the join request: {e}"))?;
+    let bytes = post("/player/join", &body).await?;
+    serde_json::from_slice(&bytes).map_err(|e| format!("the join reply did not parse: {e}"))
+}
+
+/// Tell the server what the player wants to do, and take its answer.
+async fn post_inputs(id: u32, inputs: &[PlayerInput]) -> Result<PlayerState, String> {
+    let body = western_core::player::encode_inputs(inputs);
+    let path = format!("/player/input?id={id}");
+    let bytes = post(&path, &body).await?;
+    PlayerState::decode(&bytes).map_err(|e| format!("the server's answer did not decode: {e}"))
+}
+
+/// Ask the server who else is here.
+async fn fetch_roster(id: u32) -> Result<PlayerRoster, String> {
+    let path = format!("/player/roster?id={id}");
+    let bytes = fetch(&path).await?;
+    PlayerRoster::decode(&bytes).map_err(|e| format!("the roster did not decode: {e}"))
 }
 
 /// Fetch a chunk in the background and put it in the world.
@@ -398,6 +560,38 @@ async fn fetch(path: &str) -> Result<Vec<u8>, String> {
     let request = web_sys::Request::new_with_str_and_init(path, &{
         let init = web_sys::RequestInit::new();
         init.set_method("GET");
+        init
+    })
+    .map_err(|e| format!("{path}: {e:?}"))?;
+
+    let response = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{path}: {e:?}"))?;
+    let response: web_sys::Response = response
+        .dyn_into()
+        .map_err(|_| format!("{path}: the response was not a response"))?;
+    if !response.ok() {
+        return Err(format!("{path} -> {}", response.status()));
+    }
+
+    let buffer = JsFuture::from(
+        response
+            .array_buffer()
+            .map_err(|e| format!("{path}: {e:?}"))?,
+    )
+    .await
+    .map_err(|e| format!("{path}: {e:?}"))?;
+    Ok(js_sys::Uint8Array::new(&buffer).to_vec())
+}
+
+/// Post a body to a URL and return the bytes that come back.
+async fn post(path: &str, body: &[u8]) -> Result<Vec<u8>, String> {
+    let window = web_sys::window().ok_or("there is no window")?;
+    let payload = JsValue::from(js_sys::Uint8Array::new_from_slice(body));
+    let request = web_sys::Request::new_with_str_and_init(path, &{
+        let init = web_sys::RequestInit::new();
+        init.set_method("POST");
+        init.set_body(&payload);
         init
     })
     .map_err(|e| format!("{path}: {e:?}"))?;
@@ -523,6 +717,12 @@ fn loop_frames(
     plan: ChunkPlan,
     mut centre: ChunkPos,
     canvas: HtmlCanvasElement,
+    id: u32,
+    authority: Rc<RefCell<Option<PlayerState>>>,
+    others: Rc<RefCell<Others>>,
+    net: Rc<RefCell<Net>>,
+    tile: u32,
+    hide_others: bool,
 ) {
     let closure_cell: Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>> = Rc::new(RefCell::new(None));
     let inner = closure_cell.clone();
@@ -554,6 +754,8 @@ fn loop_frames(
             let cam = camera.borrow();
             player.borrow_mut().update(&state, &cam, delta);
         }
+        // The camera eases toward the corrected position.
+        player.borrow_mut().ease(delta);
         {
             let eye = player.borrow().eye();
             let mut cam = camera.borrow_mut();
@@ -571,6 +773,103 @@ fn loop_frames(
                 let text = format!("standing at {:.0}, {:.0}, {:.0}", feet[0], feet[1], feet[2]);
                 where_.set_inner_html(&text);
             }
+        }
+
+        // **Tell the server what the player wants, and take its
+        // answer.** The inputs go in a run, and the answer comes back
+        // as the server's authoritative state.
+        {
+            let now = time / 1000.0;
+            let mut net = net.borrow_mut();
+            if now - net.sent_at >= SEND_INTERVAL {
+                net.sent_at = now;
+                let inputs = player.borrow_mut().take_unsent();
+                if !inputs.is_empty() {
+                    let player = player.clone();
+                    let authority = authority.clone();
+                    wasm_bindgen_futures::spawn_local(async move {
+                        match post_inputs(id, &inputs).await {
+                            Ok(state) => {
+                                let outcome = player.borrow_mut().reconcile(&state);
+                                *authority.borrow_mut() = Some(state);
+                                if outcome != crate::reconcile::Reconciliation::Agreed {
+                                    log(&format!(
+                                        "the server says {:.1}, {:.1}, {:.1} — {outcome:?}",
+                                        state.position[0], state.position[1], state.position[2]
+                                    ));
+                                }
+                            }
+                            Err(why) => {
+                                // The request did not reach the server.
+                                // The inputs go back in the queue: the
+                                // server has not seen them, and the
+                                // player it owns is still waiting for
+                                // them.
+                                player.borrow_mut().unsend(&inputs);
+                                log(&format!("the server did not answer: {why}"));
+                            }
+                        }
+                    });
+                }
+            }
+            if now - net.roster_at >= ROSTER_INTERVAL {
+                net.roster_at = now;
+                let others = others.clone();
+                wasm_bindgen_futures::spawn_local(async move {
+                    if let Ok(roster) = fetch_roster(id).await {
+                        others.borrow_mut().set_roster(roster.players);
+                    }
+                });
+            }
+        }
+
+        // The authority panel: the server's answer and the client's own
+        // answer **for the same input**, side by side. Comparing the
+        // server's answer with the client's answer for a *later* input
+        // compares two different moments and looks like a disagreement
+        // when there is none — the client is always a little ahead of
+        // the server, and that is the prediction doing its job.
+        {
+            let predicted = player.borrow().position();
+            let error = player.borrow().error();
+            let outcome = player.borrow().last_reconciliation();
+            let in_flight = player.borrow().in_flight();
+            let produced = player.borrow().produced();
+            let acknowledged = player.borrow().acknowledged();
+            let server = authority.borrow().clone();
+            let text = match server {
+                Some(state) => {
+                    // The client's own answer for the input the
+                    // server's answer was computed from.
+                    let mine = player.borrow().predicted_at(state.last_input);
+                    let mine = match mine {
+                        Some(at) => format!("{:.3}, {:.3}, {:.3}", at[0], at[1], at[2]),
+                        None => "not yet".to_string(),
+                    };
+                    format!(
+                        "server <b>{:.3}, {:.3}, {:.3}</b> at input {}<br>client <b>{mine}</b> at the same input<br>{:.3} apart — {}<br>produced {} · consumed {} · {} in flight<br>you are at {:.3}, {:.3}, {:.3}",
+                        state.position[0],
+                        state.position[1],
+                        state.position[2],
+                        state.last_input,
+                        error,
+                        match outcome {
+                            crate::reconcile::Reconciliation::Agreed => "agreed",
+                            crate::reconcile::Reconciliation::Eased { .. } => "eased",
+                            crate::reconcile::Reconciliation::Snapped { .. } => "snapped",
+                            crate::reconcile::Reconciliation::Ignored { .. } => "ignored",
+                        },
+                        produced,
+                        acknowledged,
+                        in_flight,
+                        predicted[0],
+                        predicted[1],
+                        predicted[2],
+                    )
+                }
+                None => "the server has not answered yet".to_string(),
+            };
+            panel("authority", &text);
         }
 
         // The world follows the camera. When the camera crosses into
@@ -607,6 +906,13 @@ fn loop_frames(
             }
         }
 
+        // The other players, as the server says they are.
+        let player_meshes = if hide_others {
+            Vec::new()
+        } else {
+            others.borrow_mut().meshes(tile)
+        };
+
         {
             let mut r = renderer.borrow_mut();
             let cam = camera.borrow();
@@ -616,6 +922,7 @@ fn loop_frames(
                 height: canvas.height(),
                 camera: &cam,
                 chunks: &chunks,
+                players: &player_meshes,
             });
         }
 

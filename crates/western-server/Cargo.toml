@@ -11,4 +11,6 @@ description = "The native server: session, persistence and netcode."
 western-core = { workspace = true }
 western-world = { workspace = true }
 western-sim = { workspace = true }
+png = "0.18"
 serde_json = { workspace = true }
+tiny_http = "0.12"

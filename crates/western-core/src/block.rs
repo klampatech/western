@@ -19,6 +19,15 @@ impl BlockId {
     pub const fn raw(self) -> u16 {
         self.0
     }
+
+    /// Whether this is air.
+    ///
+    /// Block id 0 is air everywhere in the game — it is the registry's
+    /// first entry, and the mesher, the lighting and the heightmap all
+    /// assume it.
+    pub const fn is_air(self) -> bool {
+        self.0 == 0
+    }
 }
 
 /// A block type. Deliberately minimal — rendering and behaviour live

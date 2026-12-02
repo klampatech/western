@@ -11,15 +11,18 @@ Built in Rust, played in a browser.
 
 ## Status
 
-**Early implementation.** The workspace exists, the terrain generator
-works, and the textures are generated rather than painted — but there is
-still no game to play.
+**Early implementation — but you can run it.** A browser window shows the
+mesa country with the camera in it: Rust compiled to wasm, served by the
+Rust server, walking with WASD and looking with the mouse. There is still
+no game to play — no town, no block editing, no collision, and the world
+is one chunk.
 
 | | |
 |---|---|
 | Canonical spec | [`docs/SPEC.md`](docs/SPEC.md) — **the source of truth** |
 | Session log | [`HANDOFF.md`](HANDOFF.md) |
 | The terrain | [`assets/preview/terrain.png`](assets/preview/terrain.png) — rendered by `cargo run -p asset-gen -- render-terrain` |
+| Run it | `bash tools/build-client.sh && cargo run -p western-server -- --serve` — then open the printed URL |
 | The art rules | [`docs/ART-DIRECTION.md`](docs/ART-DIRECTION.md) |
 | Phase | 0 — proof (6–8 weeks), in progress |
 | Discussion | Discord `#western-game` |
@@ -46,7 +49,11 @@ game, it is Layer 1. If it only makes sense in a western, it is Layer 2.**
 - 16×16×256 voxel sections, `u16` block palette, server-authoritative edits.
 - Greedy meshing with AO on the client; sky and block lighting computed
   server-side and shipped with chunks.
-- WebGPU via wgpu, renderer behind a trait.
+- WebGL2 now and wgpu/WebGPU next, both behind one renderer trait
+  (**D23** — the verification browser has no WebGPU adapter, so a WebGPU
+  client could not be proved before handover).
+- The client owns nothing: it fetches the manifest, the block table and
+  the chunks, and turns them into geometry (**D24**).
 - WebTransport: datagrams for entity state, reliable stream for block edits.
 - **Our own** world-gen: feature-based landforms — flat-topped mesas with
   erosion benches, buttes, tilted strata, a bone cap rock, dry washes and
@@ -67,6 +74,7 @@ or later.** All assets are original.
 ```
 crates/          western-core | western-world | western-server | western-client | western-sim
 assets/textures/ generated texture atlas + manifest (committed output)
+assets/web/      the page the client runs in
 assets/preview/  review sheets and the terrain render (committed output)
 tools/asset-gen/ the texture generator, the terrain preview renderer, vault sync
 docs/SPEC.md     the canonical specification

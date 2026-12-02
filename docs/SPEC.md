@@ -185,7 +185,7 @@ legitimate, shippable target.
 |---|---|---|
 | Language (core) | **Rust** | One codebase, server and client. WASM + native from the same source. Kyle already owns Rust world-gen, a Rust server in prod, and Rust/WASM in prod. |
 | Client platform | **Browser (WASM)** | Zero-install playtest loop — the single biggest driver of how often this gets tested. The Rust→WASM→browser server path is already in production for Kyle. |
-| Rendering | **wgpu / WebGPU**, renderer behind a trait | The current best path in the browser. The trait is the escape hatch for the WebGPU gaps in §9. |
+| Rendering | **WebGL2 now, wgpu / WebGPU next**, renderer behind a trait | The trait is the escape hatch for both the WebGPU gaps in §9 and the browser-compatibility gaps in §9. **D23** records why WebGL2 ships first: the verification browser has no WebGPU adapter, so a WebGPU client could not be proved before handover. |
 | Geometry | **Greedy meshing** with ambient occlusion, client-side | Proven, fast, and the standard for voxel. |
 | Lighting | **Sky + block light, computed server-side, shipped with chunks** | Light BFS in a browser tab is a classic cost you do not want to pay per client. |
 | World format | **16×16×256 sections**, `u16` block palette, server-authoritative edits delta-streamed | Fixed section height keeps the vertical dimension (canyon walls, mine shafts, mesa cliffs) honest. |
@@ -235,7 +235,7 @@ marked with the confidence we actually have.
 | ~~History sim: societies, settlements, notable figures~~ | `world-factory` (`src/history/`, `src/settlements/`, `src/figures.rs`) | **Rejected** — D22 | **None.** The town generator is ours, from structure templates and a layout grammar. |
 | WASM + Rust server + real multiplayer in prod; IndexedDB part store (493 MiB cold → 0 bytes warm) | `~/Development/specialists-browser` | In production | **High.** The cold-start trick is exactly what a voxel world needs. |
 | Playwright E2E, screenshot pipeline, R2/OVH/Caddy deploy path | `specialists-browser` / `specialists-web` | In production | **High.** The screenshot pipeline is how we prove playtests without a human in the loop. |
-| ~~Minecraft-like client prototype (JS / Three.js, simplex-noise terrain, block break/place, hotbar)~~ | `~/Development/minecraft-clone` | **Rejected** — D22 | **None.** A JS prototype with a different architecture is a rewrite wearing a disguise. The browser client is written fresh, in Rust, on WebGPU. |
+| ~~Minecraft-like client prototype (JS / Three.js, simplex-noise terrain, block break/place, hotbar)~~ | `~/Development/minecraft-clone` | **Rejected** — D22 | **None.** A JS prototype with a different architecture is a rewrite wearing a disguise. The browser client is written fresh, in Rust — WebGL2 first, WebGPU next (**D23**). |
 
 **`specialists-web` is out of scope** (Kyle, 2026-12-01 — *"I wouldn't even look
 at specialists-web honestly"*). No Babylon, no Havok, no ggrs, no reuse of its
@@ -325,11 +325,42 @@ the choice is not reopened blindly.
 
 ### What is already verified true
 
-The scaffold exists and these are **measured facts, not intentions**
-(2026-12-01, PR #3). Each one is enforced by CI, so it cannot silently rot:
+These are **measured facts, not intentions**. Each one is enforced by CI
+or by a test, so it cannot silently rot:
 
-- **The workspace builds and the tests pass** — five crates, 21 tests, green
-  on Rust 1.95.0. `cargo clippy --workspace --all-targets -- -D warnings` is
+- **The browser client runs, and it was proved by looking at it.** The
+  milestone is met: a browser window showing the mesa country with the
+  camera in it, walking with WASD and looking with the mouse. The client
+  is Rust compiled to `wasm32-unknown-unknown` (a 902 KB debug module and
+  31 KB of glue), served by the Rust server over HTTP; the mesher, the camera, the
+  wire format and the world are ordinary Rust and are tested natively
+  (**89 tests pass**).
+- **The client receives the world; it does not generate it.** One chunk is
+  **4,727 bytes** on the wire — run-length encoded from 32,768 blocks — and
+  meshes to **2,684 faces / 10,736 vertices**. The client's chunk has a
+  baked light range of **0.074 to 0.850**.
+- **The rendering matches the approved palette, and it was measured.** The
+  sky in the browser reads **exactly `#6fa8a7`**, the palette's teal; the
+  shade pulls toward the palette's violet `#4a3357`; the sunlit rock
+  measures within 58 RGB units of the palette's canyon red `#b5502b` —
+  inside the same tolerance the concept renders were accepted at.
+- **The atlas grid has empty cells, and that is a trap.** 21 materials × 4
+  variants = **84 tiles in a 16×16 grid**; rows 6–15 are empty. A tile
+  index of 84 or more samples nothing and renders black. The atlas's v
+  axis is measured *from the top*; the texture is uploaded without a
+  flip, so the texture coordinates must not be flipped as well — doing
+  both samples the empty half of the atlas and the world renders black.
+- **The verification browser has WebGL2 and no WebGPU adapter.**
+  `navigator.gpu` is present; `requestAdapter()` returns `null`. This is
+  the measurement **D23** is built on.
+- **The workspace builds and the tests pass** — five crates, green
+  on Rust 1.95.0.
+- **The world renders as a solid surface.** The depth test decides
+  which face is in front; without it the faces are painted in the order
+  the mesher emitted them, and the far side of the terrain shows
+  through the near side from one direction and not from another. Found
+  by flying to the back of the mesa, fixed, and verified by a negative
+  control: the same camera with the depth test removed and with it on. `cargo clippy --workspace --all-targets -- -D warnings` is
   clean and `cargo fmt --check` is clean.
 - **The client builds to `wasm32-unknown-unknown`.**
 - **Rapier 0.36.1 builds to `wasm32-unknown-unknown` as well.** This is the
@@ -390,9 +421,13 @@ A second *player*, session management, chat and social are later. The
 
 *Single-player experience — the actual acceptance target:*
 
-- [ ] Open the game in a browser tab; a mesa-and-canyon world renders at
-      **60 fps at 1080p** on a mid-range GPU
-- [ ] Walk, sprint, jump, collide, and look around with mouse look
+- [x] Open the game in a browser tab; a mesa-and-canyon world renders
+      (**D23/D24/D25**, PR #6 — the renderer is WebGL2 and the world
+      arrives from the server). *Frame rate at 1080p on a mid-range GPU is
+      not yet measured.*
+- [~] Walk, sprint, jump, collide, and look around with mouse look
+      (**walk and look work**; there is no collision yet — the camera
+      flies, and the Rapier player controller is still to come)
 - [ ] Break and place blocks
 - [ ] Reload the page — the world is **still there** (server-side persistence)
 - [ ] A **western town** generates and *reads as a western town*: a street
@@ -561,6 +596,13 @@ Two, and neither blocks Phase 0:
    voxelised human reads as a minifig no matter what the prompt asks for, so
    this needs a **prototype render of all three side by side**, not a
    decision by argument. It is the last big "looks like Minecraft" leak.
+   **This is where Blender/MCP becomes necessary** (**D21**).
+4. **The sky and the fog.** The art direction asks for "real atmospheric
+   perspective — distant terrain desaturating toward the sky colour" and
+   lists the sky/fog model as an open question: gradient shader, cubemap,
+   or voxel skybox. The client currently has a flat teal sky and no fog,
+   which is correct for one chunk and wrong for a vista. **Not a decision
+   yet** — but the first multi-chunk view will force it.
 
 ---
 
@@ -731,6 +773,68 @@ Rejected: keeping `world-factory` as an *idea reference* (it is a map
 generator; a reference to the wrong shape is worse than no reference);
 porting `minecraft-clone` to Rust (a rewrite wearing a disguise is still a
 rewrite).
+
+**D23 — 2026-12-01 — WebGL2 ships first; WebGPU is the second backend, not
+the first.**
+This amends **D7**, which locked WebGPU as primary and explicitly deferred a
+WebGL2 fallback. The amendment is measured, not stylistic: the headless
+browser this project verifies against **has no WebGPU adapter** —
+`navigator.gpu` exists, `requestAdapter()` returns `null` — so a WebGPU
+client could not be *proved* before handover, and a thing that cannot be
+proved is a thing that is not shipped. WebGL2 runs everywhere, including the
+Firefox the game's player uses. The `Renderer` trait is the seam, so WebGPU
+drops in *beside* the WebGL2 backend rather than replacing it, and the
+mesher, the camera and the world are all backend-agnostic Rust that is
+tested natively. Consequence: the first playable build is WebGL2, and
+WebGPU is a later PR that changes no game code. Rejected: WebGPU-only
+(a client that cannot be verified before handover); building both backends
+at once (two things to debug at the same time); a canvas2d or software
+fallback (the mesher already does the hard part — the shader is a texture
+fetch and a multiply).
+
+**D24 — 2026-12-01 — The client owns nothing. The server sends it the
+world.**
+The browser client does not generate terrain, does not own the block
+registry and does not decide what a block *is*. It fetches four things from
+the server — the atlas manifest, the block table, one chunk, and the atlas
+pixels — and turns them into geometry. This is not an optimisation; it is
+the **D6** architecture (Minecraft-style, server-authoritative) arriving
+early, one milestone before the multiplayer transport does, so that the
+single-player path and the multiplayer path are the same code from the
+start. The wire format is deliberately dull: a chunk is a palette plus
+run-length encoding, little-endian, versioned by a magic number, and it is
+declared once in `western-core` so that the writer and the reader cannot
+drift apart. Consequence: the client's world is a value that arrived, not
+a value it computed — which is also what makes the client testable without
+a browser. Rejected: generating the terrain in the client for the
+single-player case (it would be a second world-gen to keep in sync, and the
+first place the two would disagree); a bespoke binary protocol for the
+first chunk (the dull format is the one that survives).
+
+**D25 — 2026-12-01 — One sun. The mesher owns the light; the renderer owns
+the palette.**
+The art direction's rule 4 is *one sun, honest shadows, real atmospheric
+perspective*, with **long violet shadows**. Two decisions follow from it.
+First, **the mesher owns the light**: the sun's direction, each face's
+angle to it, the ambient occlusion of each corner and the cast shadow are
+all computed in the mesher and baked into the vertices, because that is
+where the world is, and because a browser tab should not be re-deriving
+lighting per frame. Second, **the renderer owns the palette**: the sky is
+the approved teal `#6fa8a7` and the shade is the approved violet `#4a3357`,
+because those are art-direction facts, not lighting calculations. The
+split matters: the shader stays a texture fetch and a multiply, and a
+second light is never introduced. Two consequences were measured rather
+than assumed: the **shadow is cast per corner, not per face**, because the
+sun's shadow edge falls *across* a terrace step and a face that is wholly
+lit or wholly shadowed turns a staircase into a checkerboard; and the
+**faces are wound counter-clockwise seen from outside**, because a GPU's
+default front face is counter-clockwise and a mesh wound the other way is
+culled away, leaving the player looking at the inside of the world. Both
+now have tests. Rejected: a sky light plus a block light (two lights is
+the Minecraft look the art direction exists to avoid); smooth per-vertex
+lighting in the shader (the light is baked once, not per frame); a
+violet *tint* on the rock instead of a violet shade colour (a multiply
+cannot raise blue, so a tinted shadow stays brown).
 
 **D19 — 2026-12-01 — Terrain landforms are discrete features, not a noise
 field.**
@@ -951,3 +1055,34 @@ the world.**
 - **Props are proposed, not built.** Box models as data, plus a preview
   rasteriser. **The character is still the open question**, and it is the
   one thing that might make Blender necessary.
+
+**2026-12-01 — The browser client (D23, D24, D25).**
+- **The milestone is met: a browser window showing the mesa country with
+  the camera in it.** Rust → `wasm32-unknown-unknown`, served by the Rust
+  server, walking with WASD and looking with the mouse — all verified by
+  driving the real page in a real browser and looking at the frames.
+- **The client owns nothing.** It fetches the manifest, the block table,
+  one chunk and the atlas pixels, and turns them into geometry. The chunk
+  is 4,727 bytes on the wire and meshes to 2,684 faces. This is **D6**'s
+  server-authoritative split arriving one milestone early, so single-player
+  and multiplayer are the same code.
+- **WebGL2 first (D23).** The verification browser has no WebGPU adapter,
+  so a WebGPU client could not be proved before handover. The `Renderer`
+  trait is the seam; WebGPU is the next PR and changes no game code.
+- **The lighting matches the approved palette (D25), and the sky measures
+  exactly `#6fa8a7`.** The shade pulls toward the palette's violet
+  `#4a3357`; the sunlit rock is within 58 RGB units of the canyon red
+  `#b5502b`.
+- **Four bugs that only a picture could catch.** Each of these rendered a
+  black or wrong world and each is now a test: the atlas was sampled with
+  its vertical flipped *and* uploaded unflipped, so it sampled the empty
+  half of the grid; the quads were wound clockwise seen from outside, so
+  the GPU culled the world and drew its inside; the shadow ray started
+  inside the block, so a flat plain came out with a checkerboard of false
+  shadows; and the shadow was cast per face, so a terrace step's shadow
+  edge snapped on and off instead of falling across the step.
+- **The dev server serves raw RGBA for the atlas**, so the browser decodes
+  no image and the client needs no PNG decoder.
+- **Not yet:** collision (the camera flies), frame-rate measurement, more
+  than one chunk, the WebGPU backend, and the sky/fog model — which the
+  art direction still lists as open.

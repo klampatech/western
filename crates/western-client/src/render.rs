@@ -1,11 +1,48 @@
+use crate::camera::Camera;
+use crate::mesher::Mesh;
+
+#[cfg(target_arch = "wasm32")]
+pub mod webgl2;
+
 /// One frame's worth of work for the renderer.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RenderFrame {
+///
+/// The frame carries the *scene*, not just the size of the surface. A
+/// renderer that only learns the surface size cannot draw anything, and
+/// the whole point of the trait is that the client never talks to a
+/// graphics API — so the geometry and the camera have to reach the
+/// renderer through here.
+#[derive(Debug)]
+pub struct RenderFrame<'a> {
     pub width: u32,
     pub height: u32,
-    /// How many draw calls the mesher produced for this frame.
-    pub draw_calls: u32,
+    /// The camera, for anything the renderer wants to know about it.
+    pub camera: &'a Camera,
+    /// The geometry to draw.
+    pub mesh: &'a Mesh,
 }
+
+/// Why a renderer could not do what it was asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RendererError {
+    /// The graphics device could not be created.
+    NoDevice(String),
+    /// The surface could not be configured.
+    NoSurface(String),
+    /// Something else went wrong, with the driver's own words.
+    Other(String),
+}
+
+impl std::fmt::Display for RendererError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RendererError::NoDevice(why) => write!(f, "no graphics device: {why}"),
+            RendererError::NoSurface(why) => write!(f, "no surface: {why}"),
+            RendererError::Other(why) => write!(f, "{why}"),
+        }
+    }
+}
+
+impl std::error::Error for RendererError {}
 
 /// The renderer interface.
 ///
@@ -15,7 +52,7 @@ pub struct RenderFrame {
 /// because the client never talks to a graphics API directly.
 pub trait Renderer {
     /// Draw one frame.
-    fn draw(&mut self, frame: &RenderFrame);
+    fn draw(&mut self, frame: &RenderFrame<'_>);
 
     /// Tell the renderer the surface changed size.
     fn resize(&mut self, width: u32, height: u32);
@@ -43,7 +80,7 @@ impl NullRenderer {
 }
 
 impl Renderer for NullRenderer {
-    fn draw(&mut self, _frame: &RenderFrame) {
+    fn draw(&mut self, _frame: &RenderFrame<'_>) {
         self.frames_drawn += 1;
     }
 
@@ -64,12 +101,20 @@ mod tests {
     #[test]
     fn the_null_renderer_counts_frames() {
         let mut renderer = NullRenderer::new();
+        let camera = Camera::default();
+        let mesh = Mesh::default();
         renderer.draw(&RenderFrame {
             width: 1280,
             height: 720,
-            draw_calls: 12,
+            camera: &camera,
+            mesh: &mesh,
         });
-        renderer.draw(&RenderFrame::default());
+        renderer.draw(&RenderFrame {
+            width: 1280,
+            height: 720,
+            camera: &camera,
+            mesh: &mesh,
+        });
 
         assert_eq!(renderer.frames_drawn(), 2);
         assert_eq!(renderer.name(), "null");
@@ -82,7 +127,7 @@ mod tests {
         struct CountingRenderer(u32);
 
         impl Renderer for CountingRenderer {
-            fn draw(&mut self, _frame: &RenderFrame) {
+            fn draw(&mut self, _frame: &RenderFrame<'_>) {
                 self.0 += 1;
             }
             fn resize(&mut self, _width: u32, _height: u32) {}
@@ -91,8 +136,15 @@ mod tests {
             }
         }
 
+        let camera = Camera::default();
+        let mesh = Mesh::default();
         let mut renderer = CountingRenderer(0);
-        renderer.draw(&RenderFrame::default());
+        renderer.draw(&RenderFrame {
+            width: 1,
+            height: 1,
+            camera: &camera,
+            mesh: &mesh,
+        });
         assert_eq!(renderer.0, 1);
     }
 }

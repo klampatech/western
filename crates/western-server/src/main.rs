@@ -1,13 +1,26 @@
 //! The server binary.
 //!
-//! For now this boots a session and reports what it is. It does not
-//! listen on a socket yet — that arrives with the netcode work, and a
-//! stub port that pretends to be a server is worse than no port.
+//! Two modes. The default boots a session and reports what it is, which
+//! is the smoke test. `--serve` runs the dev server: it serves the
+//! browser client, the atlas and the world over HTTP.
+
+use std::path::PathBuf;
 
 use western_core::Block;
 use western_server::Session;
+use western_server::serve::{self, Options};
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+
+    if args.iter().any(|a| a == "--serve") {
+        if let Err(why) = serve::serve(options(&args)) {
+            eprintln!("western server: {why}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     let mut blocks = western_core::BlockRegistry::new();
     blocks
         .register(Block::solid("dirt"))
@@ -25,4 +38,49 @@ fn main() {
         session.connected_clients(),
         session.tick_rate().ticks_per_second,
     );
+}
+
+/// Read the server's options off the command line.
+fn options(args: &[String]) -> Options {
+    let mut options = Options::default();
+
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--addr" if i + 1 < args.len() => {
+                options.addr = args[i + 1].clone();
+                i += 2;
+            }
+            "--wasm" if i + 1 < args.len() => {
+                options.wasm_path = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            "--glue" if i + 1 < args.len() => {
+                options.glue_path = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            "--index" if i + 1 < args.len() => {
+                options.index_path = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            "--manifest" if i + 1 < args.len() => {
+                options.manifest_path = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            "--atlas" if i + 1 < args.len() => {
+                options.atlas_path = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            "--chunk" if i + 2 < args.len() => {
+                options.chunk = (
+                    args[i + 1].parse().unwrap_or(0),
+                    args[i + 2].parse().unwrap_or(0),
+                );
+                i += 3;
+            }
+            _ => i += 1,
+        }
+    }
+
+    options
 }

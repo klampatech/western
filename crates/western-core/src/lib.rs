@@ -6,9 +6,13 @@
 //! a Hereford cow is. That rule is what keeps Layer 1 reusable and the
 //! western specific to Layer 2.
 
+pub mod atlas;
 pub mod block;
 pub mod item;
 pub mod noise;
+pub mod protocol;
 
+pub use atlas::{AtlasManifest, MaterialEntry};
 pub use block::{Block, BlockId, BlockRegistry, RegistryError};
 pub use item::{Item, ItemId, ItemRegistry};
+pub use protocol::{BlockEntry, BlockTable, ChunkWire};

@@ -334,7 +334,7 @@ or by a test, so it cannot silently rot:
   is Rust compiled to `wasm32-unknown-unknown` (a 902 KB debug module and
   31 KB of glue), served by the Rust server over HTTP; the mesher, the camera, the
   wire format and the world are ordinary Rust and are tested natively
-  (**88 tests pass**).
+  (**89 tests pass**).
 - **The client receives the world; it does not generate it.** One chunk is
   **4,727 bytes** on the wire — run-length encoded from 32,768 blocks — and
   meshes to **2,684 faces / 10,736 vertices**. The client's chunk has a
@@ -354,7 +354,13 @@ or by a test, so it cannot silently rot:
   `navigator.gpu` is present; `requestAdapter()` returns `null`. This is
   the measurement **D23** is built on.
 - **The workspace builds and the tests pass** — five crates, green
-  on Rust 1.95.0. `cargo clippy --workspace --all-targets -- -D warnings` is
+  on Rust 1.95.0.
+- **The world renders as a solid surface.** The depth test decides
+  which face is in front; without it the faces are painted in the order
+  the mesher emitted them, and the far side of the terrain shows
+  through the near side from one direction and not from another. Found
+  by flying to the back of the mesa, fixed, and verified by a negative
+  control: the same camera with the depth test removed and with it on. `cargo clippy --workspace --all-targets -- -D warnings` is
   clean and `cargo fmt --check` is clean.
 - **The client builds to `wasm32-unknown-unknown`.**
 - **Rapier 0.36.1 builds to `wasm32-unknown-unknown` as well.** This is the

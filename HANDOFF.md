@@ -24,7 +24,7 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 **Phase:** 0 — proof. **A human can now run the world.**
 **Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
 **Canonical spec:** `docs/SPEC.md` (**D23–D25** added)
-**Code written:** five crates, **88 passing tests**, `cargo fmt` and
+**Code written:** five crates, **89 passing tests**, `cargo fmt` and
 `clippy -D warnings` clean, the client builds to wasm, and **a browser
 window shows the mesa country with the camera in it.**
 
@@ -52,6 +52,12 @@ bash tools/build-client.sh          # builds the wasm and the glue
 cargo run -p western-server -- --serve --addr 0.0.0.0:8099
 # then open http://127.0.0.1:8099/
 ```
+
+**The dev server reads the client's files per request**, so a rebuilt
+client is served the moment it is rebuilt — reload the page and you get
+the new build. It used to read them at startup, which meant a rebuild
+was invisible until the server was restarted, and a stale build looks
+exactly like a current one.
 
 `?debug=1|2|3` shows the atlas, the light and the texture coordinates.
 `?cam=x,y,z&look=x,y,z` puts the camera anywhere.

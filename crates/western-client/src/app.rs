@@ -29,11 +29,11 @@ use crate::camera::{Camera, Input, look};
 use crate::player::LocalPlayer;
 use crate::render::webgl2::WebGl2Renderer;
 use crate::render::{ChunkMesh, RenderFrame, Renderer};
+use crate::stream::STREAM_RADIUS;
 use crate::stream::{ChunkPlan, Geometry, chunk_at};
 use crate::world::ClientWorld;
 
 /// How many chunks around the camera the client keeps.
-const RADIUS: i32 = 2;
 
 /// Start the client.
 #[wasm_bindgen(start)]
@@ -84,7 +84,7 @@ async fn boot() -> Result<(), String> {
     let blocks: BlockTable = serde_json::from_slice(&fetch("/world.json").await?)
         .map_err(|e| format!("the block table did not parse: {e}"))?;
 
-    let plan = ChunkPlan::new(RADIUS);
+    let plan = ChunkPlan::new(STREAM_RADIUS);
     let world = Rc::new(RefCell::new(ClientWorld::new(blocks, manifest.clone())));
     let geometry = Rc::new(RefCell::new(Geometry::new(plan)));
     // The chunks to draw. Rebuilt when the geometry changes, so the

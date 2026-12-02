@@ -8,16 +8,22 @@ use crate::mesher::Mesh;
 #[cfg(target_arch = "wasm32")]
 pub mod webgl2;
 
+/// Where the haze has taken over completely, in blocks.
+///
+/// The haze exists to hide the edge of the streamed world, so it is
+/// tied to the streaming: the far edge of the loaded chunks is about
+/// `(radius + 1) * 16` blocks away, and by then the country is
+/// entirely sky. When the world streams further, the haze moves out
+/// with it and the picture does not change.
+pub const FOG_END: f32 = (crate::stream::STREAM_RADIUS as f32 + 1.0) * 16.0;
+
 /// Where the haze starts, in blocks.
 ///
-/// A high desert has clear air: the near country is crisp, and only
-/// the far country washes out. Twenty-five blocks is roughly the width
-/// of the mesa you are standing in front of, which is the distance at
-/// which the art direction's renders still show the rock's colour.
-pub const FOG_START: f32 = 25.0;
-
-/// Where the haze has taken over completely, in blocks.
-pub const FOG_END: f32 = 110.0;
+/// Halfway to the edge. The near country stays crisp — you can read
+/// the rock's colour at thirty blocks — and the last stretch before
+/// the world's edge washes out, so the distance reads as distance and
+/// the edge of the world does not read as a wall.
+pub const FOG_START: f32 = FOG_END * 0.5;
 
 /// How much of the sky colour a fragment at this distance takes on.
 ///
@@ -225,6 +231,20 @@ mod tests {
             previous = factor;
             distance += 1.0;
         }
+    }
+
+    #[test]
+    fn the_haze_has_taken_over_by_the_time_the_world_ends() {
+        // The haze exists to hide the edge of the streamed world. If
+        // the ramp ends before the world does, the world's edge stays
+        // a hard line against the sky, and the haze has done nothing
+        // except make the middle distance slightly grey.
+        let edge = (crate::stream::STREAM_RADIUS as f32 + 1.0) * 16.0;
+        assert!(
+            FOG_END >= edge,
+            "the haze finishes at {FOG_END} but the world's edge is at {edge}"
+        );
+        assert_eq!(fog_factor(edge), 1.0);
     }
 
     #[test]

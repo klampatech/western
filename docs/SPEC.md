@@ -334,7 +334,7 @@ or by a test, so it cannot silently rot:
   is Rust compiled to `wasm32-unknown-unknown` (a 902 KB debug module and
   31 KB of glue), served by the Rust server over HTTP; the mesher, the camera, the
   wire format and the world are ordinary Rust and are tested natively
-  (**120 tests pass**).
+  (**121 tests pass**).
 - **The client receives the world; it does not generate it.** One chunk is
   **4,727 bytes** on the wire — run-length encoded from 32,768 blocks — and
   meshes to **2,684 faces / 10,736 vertices**. The client's chunk has a
@@ -350,12 +350,14 @@ or by a test, so it cannot silently rot:
   difference in one frame), and the regression test that guards it lives in
   the suite.
 - **The far country washes toward the sky.** The haze is a smoothstep
-  over the distance — 25 blocks to 110 — computed in the vertex shader
-  and mixed toward the palette's teal in the fragment shader. Proved by
-  negative control: with the haze switched off, **8,368 pixels of one
-  frame change** (max channel delta 92), and every one of them is in the
-  far country; the near ground is untouched. The ramp's maths has four
-  native tests.
+  over the distance — from halfway back to the edge of the streamed
+  world, 24 to 48 blocks — computed in the vertex shader and mixed
+  toward the palette's teal in the fragment shader. Proved by negative
+  control: with the haze switched off, **13,608 pixels of one frame
+  change** (max channel delta 204), all of them in the far country;
+  the near ground is untouched. The ramp's maths has five native tests,
+  including one that fails if the haze ever stops covering the world's
+  edge.
 - **The player has a body, and the body stops.** The player is a Rapier
   capsule in `western-sim` — the crate that compiles to both native and
   wasm, so the client's prediction and the server's simulation are the
@@ -964,11 +966,19 @@ teal the palette already fixed, and the *terrain* fades toward it. A
 cubemap would be a second sky to keep in step with the first, and a
 voxel skybox would put sky geometry in the same buffer as the world —
 both solve a problem the fade does not have. Third, **the haze is a
-smoothstep between two distances** — 25 blocks, roughly the width of
-the mesa you are standing in front of, and 110 blocks, where the far
-country is entirely sky. The eye reads a gradual change as distance
+smoothstep between two distances, and those distances are tied to the
+streaming**. The haze exists to hide the edge of the streamed world,
+so the ramp ends where the world ends — `(radius + 1) * 16` blocks —
+and starts halfway back. The eye reads a gradual change as distance
 and an abrupt one as a wall, so the ramp is smooth and the near
-country stays crisp.
+country stays crisp. **The first attempt got this wrong**: the ramp
+ran from 25 blocks to 110, which is a plausible-sounding distance and
+a useless one, because the world's edge is only 48 blocks away — so
+the haze changed almost nothing and the hard line survived. Kyle's
+screenshot of the horizon is what caught it. The ramp is now derived
+from the streaming radius, and a test asserts that the haze has
+finished by the time the world's edge arrives, so the coupling cannot
+drift apart again.
 The honest limits: the two distances are a judgement call, not a
 measurement, and the shader's wiring has **no automated guard** — the
 ramp's maths is tested natively, but a GLSL mistake would only show up
@@ -1054,9 +1064,14 @@ character treatment by prompt.
 - **D28**: the haze is the renderer's job (D25), the model is a fade in
   the shader — not a cubemap, not a voxel skybox — and the ramp is a
   smoothstep between 25 blocks and 110.
-- **Negative control**: with the haze off, **8,368 pixels of the frame
-  change** (max channel delta 92) and every one of them is in the far
+- **Negative control**: with the haze off, **13,608 pixels of the frame
+  change** (max channel delta 204) and every one of them is in the far
   country. `?fog=0` is kept as a comparison tool, like `?debug=`.
+- **Kyle's screenshot caught the first ramp being wrong.** The haze was
+  in his build and it was doing almost nothing: the ramp ran to 110
+  blocks and the world's edge is 48. His horizon was still a hard line.
+  The ramp is now derived from the streaming radius, and a test fails
+  if the two ever drift apart.
 - The honest limits are in the spec: the two distances are a judgement
   call, and the shader's wiring has no automated guard until the
   headless-playtest box exists.

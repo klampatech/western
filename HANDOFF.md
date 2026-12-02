@@ -25,7 +25,7 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 bigger than one chunk.**
 **Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
 **Canonical spec:** `docs/SPEC.md` (**D23–D26** added)
-**Code written:** five crates, **120 passing tests**, `cargo fmt` and
+**Code written:** five crates, **121 passing tests**, `cargo fmt` and
 `clippy -D warnings` clean, the client builds to wasm, and **a browser
 window shows the mesa country with the camera in it — and the country
 keeps going to the horizon in every direction.**

@@ -334,7 +334,7 @@ or by a test, so it cannot silently rot:
   is Rust compiled to `wasm32-unknown-unknown` (a 902 KB debug module and
   31 KB of glue), served by the Rust server over HTTP; the mesher, the camera, the
   wire format and the world are ordinary Rust and are tested natively
-  (**176 tests pass**).
+  (**210 tests pass**).
 - **The client receives the world; it does not generate it.** One chunk is
   **4,727 bytes** on the wire — run-length encoded from 32,768 blocks — and
   meshes to **2,684 faces / 10,736 vertices**. The client's chunk has a
@@ -398,6 +398,16 @@ or by a test, so it cannot silently rot:
   twice, so a retried request moved the player twice. All three are
   permanent tests now, and the first one is why the error reads 0.000
   and not a constant 1.087.
+- **The world survives the server.** The edits the players make are
+  written down in an append-only log and read back when the server
+  starts (**D35**). Measured: two servers of the same country differ in
+  **exactly 99 blocks**, every one of them air in the persisted world
+  and solid in the forgotten one, and all of them in the excavated
+  region. In the browser, the persisted arm and the negative control
+  differ by **112,347 pixels** of strong difference against a
+  **166-pixel** noise floor taken from a baseline pair of the same view —
+  and the difference is a picture of the hole and nothing else. The
+  picture is in `docs/proofs/`.
 - **The ground is continuous across chunk borders.** The generator treats
   the world as one landscape, not a grid of islands: the ground at the
   eastern edge of a chunk meets the ground at the western edge of the next
@@ -503,7 +513,14 @@ A second *player*, session management, chat and social are later. The
 - [x] Break and place blocks (**D32** — the server owns the edits: the
       client asks, the server decides, the changed chunk comes back, and
       a second client sees it)
-- [ ] Reload the page — the world is **still there** (server-side persistence)
+- [x] Reload the page — the world is **still there** (server-side
+      persistence, **D35** — the server writes its edits down and reads
+      them back when it starts. *Measured: the hole survives a restart of
+      the server and a reload of the page; two servers of the same country
+      differ in exactly 99 blocks, all of them the ones that were dug;
+      112,347 pixels of difference in the browser against a 166-pixel
+      noise floor, and the difference is a picture of the hole and nothing
+      else. The pictures are in `docs/proofs/`.*)
 - [ ] A **western town** generates and *reads as a western town*: a street
       axis, buildings fronting it, a hitching post, a water tower
 - [ ] **Ride a horse**
@@ -528,8 +545,10 @@ They prove the Minecraft-style split is real, not that multiplayer works:*
       to change a block and the **server** is the one that changes it, so
       the second tab's world changes too
       that changes **571 pixels of one frame** and nothing else. The
-      *edits* half of the check is still ahead of the code: block editing
-      has no network path yet, so there are no edits to share.)
+      *edits* half is **D32**: the client asks the server to change a
+      block, the **server** is the one that changes it, and the second
+      client's world changes too — and **D35** makes those edits survive
+      the server, so both clients see the same hole after a restart.)
 - [x] Single-player is a server session with one client. **No separate
       offline path exists in the code** (**D30** — there is no offline path
       to have: the client cannot start without the server's answer, and
@@ -718,6 +737,58 @@ This spec is ready to be built when:
 ## 12. Decisions log
 
 Each decision is atomic: when, what, why, and what was rejected.
+
+**D35 — 2026-12-02 — The world is a file, not a memory.**
+The world is **generated**: the server makes a chunk when a client asks
+for it, from the terrain generator. That is what lets a second client
+join a world that already exists without anything being rewritten — and
+it means the only part of the world that has to be *remembered* is what
+the players changed. The generator brings the country back; the log
+brings the holes back.
+
+**The log is an edit log, not the edited chunks.** The generator is
+deterministic, so a chunk could be saved whole and handed back instead
+of generated. But the art direction is still moving: the terrain
+generator *will* change, and a saved chunk would then be a chunk out of
+a world that no longer exists — a hole in the new terrain with the old
+shape sitting inside it. An **edit log is a delta against the
+generator**, so it stays true when the generator moves, and it is
+twenty-two bytes an edit instead of a third of a megabyte.
+
+**The edit is written down before it is reported as done.** If the write
+fails, the block goes back and the client is told the edit was not
+saved — a hole the server cannot remember is not a hole, and a server
+that says so is better than a server that pretends.
+
+**The file belongs to one world.** It records the world's seed, and a
+file whose seed is not this world's is **refused**, not mixed in: the
+server will not start on somebody else's file, and will not overwrite
+it either. A write that did not finish leaves a torn record at the end;
+that tail is skipped and reported rather than guessed at.
+
+**Persistence is on by default** — the dev server keeps its world in
+`.world/edits.wed` and says so when it starts. `--no-world` turns it
+off, and that is the world this project had before this decision.
+
+Rejected: saving whole chunks (they go stale the moment the generator
+changes); a database (far more machinery than one file of edits wants);
+caching chunks on the client (the client owns nothing, **D24** — the
+world comes from the server every time); making the *terrain* persist
+rather than the edits (the terrain is generated, and that is the whole
+economy of the thing).
+
+What it does **not** do: it does not version the world, it does not
+sync two servers, and it does not stop the terrain from changing under
+the edits.
+
+Verified: the hole a player digs survives a **restart of the server**
+and a **reload of the page**. Two servers of the same country differ in
+**exactly 99 blocks** — every one of them air in the persisted world
+and solid in the forgotten one, and all of them in the excavated
+region. In the browser, the persisted arm and the control arm differ
+by **112,347 pixels** of strong difference against a **166-pixel** noise
+floor from a baseline pair, and the difference is a picture of the hole
+and nothing else.
 
 **D1 — 2026-12-01 — The deliverable is a game, not an engine.**
 Kyle chose one great western survival crafting game over a reusable voxel
@@ -1395,6 +1466,36 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-02 — The world is a file, not a memory (D35).**
+- **The edits are written down.** The world is generated, so the only
+  part of it that has to be remembered is what the players changed. The
+  server appends an edit to a log as it makes it, flushes it to the
+  disk, and reads the log back when it starts.
+- **The log is a delta against the generator, not a copy of it.** The
+  terrain generator will change with the art direction; a saved chunk
+  would then be a chunk out of a world that no longer exists, while an
+  edit log stays true. Twenty-two bytes an edit, not a third of a
+  megabyte.
+- **An edit that cannot be written down is not an edit.** The block
+  goes back, the revision does not move on, and the client is told the
+  edit was not saved.
+- **A file from another world is refused, not mixed in.** The log
+  carries the world's seed, and a file that is not a world file is
+  refused rather than overwritten.
+- **Measured over the wire:** the hole survives a restart of the
+  server; two servers of the same country differ in **exactly 99
+  blocks**, every one of them the ones that were dug, and the
+  revisions agree at 99 against 0.
+- **Measured in the browser:** two sessions, the same camera, one
+  against the persisted server and one against `--no-world` —
+  **112,347 pixels** of strong difference against a **166-pixel** noise
+  floor from a baseline pair, and the difference is the excavation and
+  nothing else. The pictures are in `docs/proofs/`.
+- **A defect was caught by the test:** `chunk_mut` generated a chunk
+  without asking the log whether it had been edited, so a chunk about
+  to be *changed* started from the wrong ground. There is now one
+  place that generates and applies.
 
 **2026-12-02 — The art direction is chosen, and the town has a shape (D31).**
 - **Kyle chose: reading 09, *strata canyon town*** — red sandstone strata,

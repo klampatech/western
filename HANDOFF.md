@@ -19,7 +19,207 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 
 ---
 
-## ⚠️ CURRENT STATE — 2026-12-02 (after PRs #12–#16 — all merged)
+## ⚠️ CURRENT STATE — 2026-12-02 (PR #18 — the world is a file now)
+
+**Phase:** 0 — proof. **The world survives the server.** The server
+writes its edits down as it makes them and reads them back when it
+starts, so the hole a player digs is still a hole after the server
+restarts and after the page is reloaded. The ground is still
+**generated** — the country comes from the generator every time, and
+only the *edits* are remembered. That is why the log is a **delta
+against the generator** and not a copy of it (**D35**): when the
+terrain generator changes, the edits stay true and a saved chunk would
+not.
+**Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
+**Dev server:** `http://100.95.111.112:8099/` — the server serves the
+**release** client by default (`--client-profile debug` for the slow
+one). A debug wasm meshes a chunk seven times slower, and the mesher
+runs on the browser's main thread, so the dev server used to freeze for
+half a second after every edit.
+**World file:** `.world/edits.wed` by default — see **"How to pick
+this up"**, because the file on disk right now holds the **99 edits
+from the proof**, and there is a pit in the country because of it.
+**Canonical spec:** `docs/SPEC.md` (**D35** added; §7 and §8 updated)
+
+### What landed (PR #18)
+
+- **The edits are written down.** `crates/western-server/src/persist.rs`
+  is new: an **append-only log** of edits — a four-byte magic, the
+  world's seed, and one fixed 22-byte record per edit, appended and
+  flushed to the disk as each edit is made. The world stays the
+  server's business (`crates/western-server/src/world.rs`):
+  `World::set_block` writes the edit down **before** it reports it as
+  done, and the generator asks *"has this chunk been edited?"* before
+  it generates, so the stored edits go back on top of the fresh ground.
+- **A file from another world is refused, not mixed in.** The log
+  records the world's seed; a file whose seed is not this world's stops
+  the server with a message that says which worlds and what to do. A
+  file that is not a world file at all is refused the same way, and is
+  never overwritten. A write that did not finish leaves a torn record
+  at the end of the file: the tail is skipped, and the server says how
+  many bytes it skipped.
+- **An edit that cannot be written down is not an edit.** The block
+  goes back, the revision does not move on, and the client is told
+  `the edit was not saved` with a 500 — a hole the server cannot
+  remember is not a hole.
+- **Persistence is on by default.** The dev server keeps its world in
+  `.world/edits.wed` and prints the path and the number of edits when
+  it starts. `--world <path>` moves it; `--no-world` turns it off, and
+  that is the world this project had before D35.
+
+### What was verified, and how
+
+- **Native:** `cargo fmt --all --check` clean, `cargo clippy --workspace
+  --all-targets -- -D warnings` clean, `cargo test --workspace` — **210
+  pass, 0 fail** (199 before this change).
+- **Over the wire, the hole survives a restart of the server.** The
+  break was made through `/block/edit`; the world file grew from 8
+  bytes to 30; the server was killed and started again, and it read the
+  file back (`the world's edits are in .world/edits.wed — 1 edits`). The
+  block at `5,31,7` was still air, and the revision was still 1.
+- **The negative control is one switch away.** Two servers of the same
+  country — one with a world file, one with `--no-world` — differed in
+  **exactly one block** for that first break: the block that was dug.
+  With 99 edits in the file they differ in **exactly 99 blocks**, every
+  one of them air in the persisted world and solid in the forgotten one,
+  and all of them inside the excavated region. The revisions agree:
+  99 against 0.
+- **In the browser, the hole is a picture and the control is not.** Two
+  browser sessions, the same camera
+  (`?cam=14.5,34.6,14.5&look=11.5,31,11.5`), one against the
+  persisted server and one against the `--no-world` server. The strong
+  difference (channel delta > 60) is **112,347 pixels**; the noise
+  floor, from a baseline pair of the same view with nothing happening
+  in between, is **166 pixels** — a ratio of 677. The difference is the
+  excavation and nothing else: the mesa, the sky and the ground around
+  it are untouched. The pictures are in `docs/proofs/`.
+- **The page reloads and the hole is still there.** A full reload of
+  the page — a new client, a new join, a new fetch of the chunk — and
+  the excavation is in the picture.
+- **A defect was caught by the test, not by reading the code.** The
+  first version of the persistence test went **red**: `chunk_mut`
+  generated a chunk without asking the log whether it had been edited,
+  so a chunk that was about to be *changed* started from the wrong
+  ground — and a break would have landed on a block that was not
+  there. There is now one place that generates and applies, and the
+  test is green.
+
+### Unverified / not done
+
+- **The world file is not versioned and not shared.** Two servers each
+  have their own file; there is no way to merge them, and no history
+  beyond the append-only log itself.
+- **The log is read end to end at startup,** and a world with a million
+  edits has a million records. Fine for a proof, not for a shipped game.
+- **The client's prediction still leads the server by ~0.3 s** (20–40
+  inputs in flight) over plain HTTP on a software-rendered browser. That
+  is the transport's latency, and it shrinks when the transport changes;
+  it is *not* a divergence — the two agree at the same input.
+- **WebTransport** — not started. **Town, horse, NPC, headless CI
+  playtest** — not started.
+
+### Playtest status
+
+**A human can dig a hole, reload the page, and the hole is still
+there.** The other player's body and the other player's edits are
+already there from the last milestone, and now the edits outlive the
+server. The picture was judged by looking at it and measured: the
+difference between the persisted world and the forgotten one is the
+excavation and nothing else.
+
+### The ONE next task
+
+> **Hand-author the first town — the frontier street — and give a chunk
+> a second channel of detail boxes.**
+
+D31 settled the shape of this, so the next session does not re-decide
+it. The art direction is **09, *strata canyon town***, the **irrigated
+valley** is in the first slice, and the town is built by
+**hand-authoring one town first** — the blueprints are **boxes at more
+than one scale**, so a chunk grows a **second channel of detail boxes**
+(position, size, material, rotation) that the mesher turns into extra
+quads. **The detail-box channel and the block-edit channel are the same
+wire-format change, so do them together** — the block-edit half is
+done (D32), and the detail-box half is what is left. Wear is a
+generation step, stamped per building from the same seeded RNG, and
+the **frontier street** is the first town type: a street, its plots,
+hitching posts, a water tower, a telegraph line.
+
+The failure mode the spec names is *"if the town generator produces
+noise rather than a town, Phase 0 has failed regardless of what else
+works"*, so: **one town, by hand, looked at in the browser and fixed —
+before anything that varies it is written.**
+
+**Do not** start the horse, the NPC, the sky, WebTransport, or the
+headless CI playtest. One task.
+
+### How to pick this up
+
+1. `git checkout main && git pull` — `main` carries the server
+   authority (#12), the diagnostic switches (#13), the art direction
+   (#14), the server-owned edits with the collision and arch fixes
+   (#15), the decisions order (#16), the handoff fix (#17), and **the
+   persistence work (#18)**. **This file is current on `main`.**
+2. `bash tools/build-client.sh`, then
+   `cargo run -p western-server -- --serve --addr 0.0.0.0:8099`.
+   The dev server re-reads client files per request, so a **client**
+   rebuild needs no restart — but a rebuild of the **server** does, because
+   a long-running process holds the code it was started with. A rebuilt
+   server binary shows as `(deleted)` under `ps -eo pid,lstart,cmd`.
+3. **The world file is `.world/edits.wed`, and it is not empty.** It
+   holds the **99 edits from the proof**, so there is a pit at
+   `x 10..13, z 10..13` and a notch at `5,31,7` in the country you are
+   about to build a town in. Move it aside or delete it for a clean
+   world: `rm -rf .world`. `--world <path>` puts it elsewhere and
+   `--no-world` turns persistence off entirely (that is the pre-D35
+   behaviour, and it is the right one for a throwaway experiment).
+4. **Hash the served wasm against the file on disk** before trusting
+   any capture. A stale served build looks exactly like a current one,
+   and it has silently invalidated two before/after comparisons in this
+   project already. A rebuild of the current commit on 2026-12-02
+   hashed `501497f783f543704c89f6e94784f0cf8e98f82af56787209f2a4b7d9bf6ef4e`,
+   and that is what the server was serving.
+5. **A hidden tab's `requestAnimationFrame` does not run.** A second
+   browser tab that is not the visible one gets no frames, so its
+   client produces no inputs and its player does not move. Use a
+   *separate browser session* per client, and `Target.activateTarget`
+   on the tab you want visible.
+6. The diagnostic switches, all in the URL: `?desync=3` (the server
+   publishes a lie), `?reconcile=0` (the client ignores the server),
+   `?others=0` (the client does not draw the other players),
+   `?cam=x,y,z&look=x,y,z` (the camera anywhere), `?debug=1|2|3`,
+   `?fog=0`.
+
+### Settled since the last handoff
+
+- **The world is a file, not a memory (D35).** The edits are written
+  down as they are made and read back when the server starts; the
+  ground is still generated; the log is a delta against the generator,
+  so it survives a change to the terrain; a file from another world is
+  refused rather than mixed in; and an edit that cannot be written down
+  is not an edit. Rejected, with reasons, in the spec: saving whole
+  chunks (they go stale when the generator changes), a database, and
+  caching chunks on the client (the client owns nothing, D24).
+
+### Still open
+
+- **The sky** — the haze is done (**D28**); the sky *behind* the world is
+  still a flat teal. A gradient, a sun, a horizon band: none blocked,
+  none next.
+- **The character** — the open question, and where Blender/MCP becomes
+  necessary (**D21**). The renders proved a negative prompt cannot fix
+  a square-headed minifig; this needs a three-way prototype.
+- **Props** — proposed as box models, not built. **D31** puts them in
+  the detail-box channel, so they come with the town.
+- **WebGPU** — the second backend behind the `Renderer` trait (**D23**).
+  Not a game milestone; a technical parity one.
+
+### Blockers / waiting on
+
+- **Nothing is blocked.**
+
+---
+## ⚠️ SUPERSEDED — 2026-12-02 (after PRs #12–#16 — all merged)
 
 **Phase:** 0 — proof. **The server owns the player and the edits now,
 and the client reconciles against it.** The spec's "the client holds no

@@ -19,7 +19,7 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 
 ---
 
-## ⚠️ CURRENT STATE — 2026-12-02 (after PR #11 — server authority)
+## ⚠️ CURRENT STATE — 2026-12-02 (after PR #12 — server authority)
 
 **Phase:** 0 — proof. **The server owns the player now, and the client
 reconciles against it.** The spec's "the client holds no authoritative
@@ -28,7 +28,7 @@ sees the first one's player.
 **Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
 **Canonical spec:** `docs/SPEC.md` (**D30** added; §7 and §8 updated)
 
-### What landed (PR #11, branch `feature/server-authority`)
+### What landed (PR #12, branch `feature/server-authority`)
 
 - **The server owns the player.** `crates/western-server/src/player.rs`
   is new: a `PlayerSession` per client, owning a `western-sim` player,
@@ -125,7 +125,7 @@ WebTransport. One task.
 
 1. `git checkout main && git pull` — `main` is `ba58687` (PR #10
    merged). This file is current on the branch `feature/server-authority`
-   (PR #11); after that merges it is on `main` too.
+   (PR #12); after that merges it is on `main` too.
 2. `bash tools/build-client.sh`, then
    `cargo run -p western-server -- --serve --addr 0.0.0.0:8099`.
    The dev server re-reads client files per request and caches the
@@ -165,7 +165,7 @@ WebTransport. One task.
 - **Kyle: choose the art direction** (one decision, unblocks the asset
   pipeline's shape). Recommendation on the table: *strata canyon town*.
   Not chased.
-- **Kyle: approve PR #11** (the server authority). It carries the spec
+- **Kyle: approve PR #12** (the server authority). It carries the spec
   decision **D30**, so it needs his tap before `main` has it.
 - Nothing else is blocked.
 

@@ -19,23 +19,39 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 
 ---
 
-## ⚠️ CURRENT STATE — 2026-12-01 (after PR #7, the streamed world)
+## ⚠️ CURRENT STATE — 2026-12-01 (after PRs #7, #8, #9 — all merged)
 
-**Phase:** 0 — proof. **A human can now run the world, and the world is
-bigger than one chunk.**
+**Phase:** 0 — proof. **A human can now walk in the world: the country
+streams to the horizon, the player has a body, and the far edge of the
+world dissolves into the sky.**
 **Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
-**Canonical spec:** `docs/SPEC.md` (**D23–D26** added)
+**Canonical spec:** `docs/SPEC.md` (**D23–D29** added)
+
+### Merged on 2026-12-01
+
+| PR | What | Merge commit |
+|---|---|---|
+| #7 | The world streams — more than one chunk, and no seam | `656044f` |
+| #8 | The player has a body, and the camera is its eyes | `3482e05` |
+| #9 | The far country washes toward the sky | `da9e14c` |
+
+Kyle approved all three by tapping Approve (empty-body reviews, authored
+by the app) and the agent merged them in stack order, each merged tree
+verified byte-identical to the tree that was approved.
 **Code written:** five crates, **121 passing tests**, `cargo fmt` and
 `clippy -D warnings` clean, the client builds to wasm, and **a browser
-window shows the mesa country with the camera in it — and the country
-keeps going to the horizon in every direction.**
+window shows the mesa country with the camera in it — the country
+keeps going to the horizon in every direction, a player walks on it,
+and the far edge of the world dissolves into the sky.**
 
 ### What exists now
 
 - `crates/western-client` — the browser client. A **greedy mesher** with
   ambient occlusion and per-corner cast shadows, a **WebGL2 renderer**
-  behind the `Renderer` trait, a **camera** (WASD + mouse look), and a
-  `ClientWorld` that builds from what the server sent.
+  behind the `Renderer` trait, a **camera** (mouse look), a **player**
+  that walks on the terrain (**D27**), and a `ClientWorld` that builds
+  from what the server sent. The **haze** lives in the renderer
+  (**D28**).
 - `crates/western-server` — the dev server (`--serve`). It generates the
   terrain with the real generator, encodes it with the real wire format,
   and serves the wasm, the glue, the atlas, the block table, the chunk and
@@ -129,33 +145,87 @@ canyon red `#b5502b`.
 
 ### The ONE next task
 
-> **Make the world bigger than one chunk — the client fetches the chunks
-> around the camera.**
+> **The server owns the player — and the client reconciles against it.**
 
-Everything else is downstream of this. A player with collision would fall
-off the edge of a 16-block world; the town does not fit in 16 blocks; and
-the vista (the fog the art direction asks for) only exists once there is
-something to see into the distance. The server already generates real
-terrain, so this is the wire format earning its keep: the client asks for
-the chunks around it, meshes them, and the world grows.
+Right now the player is a prediction with nothing to reconcile against:
+the client simulates it, the server has never heard of it, and the
+spec's "the client holds no authoritative state" check is **unticked**
+because ticking it on a technicality would be a lie. Everything else in
+the multiplayer path is downstream of this, and it is the last thing
+standing between "a world you can walk in" and "a world other people
+can be in".
 
-Scope: the server serves a neighbourhood of chunks; the client requests
-them by camera position, meshes them, and unloads what it walks away from;
-the horizon stops being a cliff edge.
+Scope: the server runs the same `western-sim` player the client runs
+(same crate, same code — the reason Rapier was chosen); the server
+publishes the authoritative position; the client predicts and corrects.
+
+**The transport question is decided — D29.** The stack says WebTransport
+and the stack stands, but WebTransport needs a **secure context** and
+the dev server is plain HTTP over Tailscale. So the authority model is
+proved over HTTP first, and the transport swaps to WebTransport when
+the game is served over TLS. The swap touches the transport and not the
+model: the messages, the ownership and the reconciliation are the same
+either way. Do not re-open this.
+
+**What "the server owns the player" means here, concretely:**
+- The server runs the **same `western-sim` player** the client runs —
+  the same crate, compiled native and wasm. The client's copy is a
+  prediction with nothing to reconcile against, and that is the gap.
+- The client sends what it wants to do; the server answers with where
+  the player actually is; the client **reconciles toward the server's
+  answer** instead of trusting its own guess.
+- The client keeps predicting locally (the input must feel instant) —
+  the server's answer corrects the prediction, it does not replace it.
+- Done means the spec's **"the client holds no authoritative state"**
+  check can be ticked honestly, and a second client sees the same
+  player.
+
+### How to pick this up
+
+1. `git checkout main && git pull` — `main` is `da9e14c` (PR #9
+   merged). **But this file is current on the branch
+   `docs/handoff-after-the-merges` (PR #10), not on `main`** — PR #10
+   carries this handoff *and* D29, and it is open awaiting Kyle's tap.
+   So: read this file from `docs/handoff-after-the-merges` (it is
+   probably already checked out), and treat `main`'s copy as one
+   commit behind until PR #10 merges.
+2. `bash tools/build-client.sh`, then
+   `cargo run -p western-server -- --serve --addr 0.0.0.0:8099`.
+   The dev server re-reads client files per request and caches the
+   world, so a client rebuild needs no restart.
+3. **Hash the served wasm against the file on disk** before trusting
+   any capture. A stale served build looks exactly like a current one,
+   and it has silently invalidated two before/after comparisons in this
+   project already.
+4. The world's edge is 48 blocks from the camera at the spawn; the
+   haze covers it and is derived from the streaming radius. If the
+   radius changes, the haze follows it and a test says so.
 
 ### Still open
 
-- **The sky and the fog** — the art direction's open question. The client
-  has a flat teal sky. A vista needs the fog.
+- **The sky** — the haze is done (**D28**); the sky *behind* the world is
+  still a flat teal. A gradient, a sun, a horizon band: none blocked,
+  none next.
+- **The art direction** — the direction has to be chosen from the
+  concept art before content production, because the direction changes
+  the asset pipeline and the pipeline is expensive to build twice.
+  **Waiting on Kyle.** Recommendation on the table: *strata canyon town*.
 - **The character** — the open question, and where Blender/MCP becomes
-  necessary (**D21**).
+  necessary (**D21**). The renders proved a negative prompt cannot fix
+  a square-headed minifig; this needs a three-way prototype.
 - **Props** — proposed as box models, not built.
 - **WebGPU** — the second backend behind the `Renderer` trait (**D23**).
   Not a game milestone; a technical parity one.
 
 ### Blockers / waiting on
 
-- **Kyle: review PR #6.** Nothing else is blocked.
+- **Kyle: choose the art direction** (one decision, unblocks the asset
+  pipeline's shape). Recommendation on the table: *strata canyon town*.
+  Not chased.
+- **Kyle: approve PR #10** (the handoff and D29, docs only). It
+  carries the spec's transport decision, so it needs his tap before
+  `main` has it.
+- Nothing else is blocked.
 
 ---
 

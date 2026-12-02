@@ -31,7 +31,9 @@ impl Default for CameraSettings {
         Self {
             fov: 70.0,
             speed: 12.0,
-            turn_speed: 0.12,
+            // Radians per pixel of mouse movement — about 0.12 degrees
+            // a pixel, which is an ordinary mouse-look speed.
+            turn_speed: 0.002,
             near: 0.1,
             far: 512.0,
         }
@@ -86,9 +88,16 @@ impl Camera {
     }
 
     /// The vector to the camera's right.
+    ///
+    /// Right-handed, Y up: the camera's right is `cross(forward, up)`.
+    /// Facing +Z that is -X, because turning around swaps which way
+    /// right points. The mirror of this vector is perpendicular to the
+    /// forward one too, which is why a test that only checks
+    /// perpendicularity passes either way — and why A and D were
+    /// backwards for a while.
     pub fn right(&self) -> Vec3 {
         let (sin_yaw, cos_yaw) = self.yaw.sin_cos();
-        Vec3::new(cos_yaw, 0.0, -sin_yaw)
+        Vec3::new(-cos_yaw, 0.0, sin_yaw)
     }
 
     /// The projection matrix for a viewport.
@@ -159,15 +168,20 @@ impl Input {
     }
 
     /// How much the camera should turn this frame, in radians.
-    pub fn look(&self, camera: &Camera, delta_seconds: f32) -> (f32, f32) {
-        let turn = camera.settings.turn_speed * delta_seconds;
+    ///
+    /// The mouse's movement is in **pixels since the last frame**, so
+    /// the turn is per pixel. Scaling it by the frame time made the
+    /// look speed depend on the frame rate: the same flick turned the
+    /// camera twice as far at 30 fps as at 60.
+    pub fn look(&self, camera: &Camera) -> (f32, f32) {
+        let turn = camera.settings.turn_speed;
         (-self.mouse_dx * turn, -self.mouse_dy * turn)
     }
 }
 
 /// Move the camera for one frame.
 pub fn advance(camera: &mut Camera, input: &Input, delta_seconds: f32) {
-    let (yaw, pitch) = input.look(camera, delta_seconds);
+    let (yaw, pitch) = input.look(camera);
     camera.yaw += yaw;
     camera.pitch = (camera.pitch + pitch).clamp(-1.5, 1.5);
     camera.position += input.movement(camera, delta_seconds);
@@ -197,6 +211,66 @@ mod tests {
         let camera = Camera::default();
         let dot = camera.forward().dot(camera.right());
         assert!(dot.abs() < 0.001, "right is not perpendicular to forward");
+    }
+
+    #[test]
+    fn the_right_vector_is_the_right_one_and_not_its_mirror() {
+        // Perpendicularity is not enough: the mirror of the right
+        // vector is perpendicular as well, and A and D were swapped for
+        // exactly as long as nobody checked the handedness.
+        for yaw in [0.0, 0.6, -1.2, 3.0] {
+            let camera = Camera {
+                yaw,
+                ..Camera::default()
+            };
+            // Normalized, because the pitch shortens it.
+            let expected = camera.forward().cross(Vec3::Y).normalize();
+            assert!(
+                camera.right().dot(expected) > 0.99,
+                "at yaw {yaw}: right is {:?}, but right-handed says {:?}",
+                camera.right(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn strafing_right_agrees_with_turning_right() {
+        // The two have to agree, or the controls feel backwards: turn
+        // right and the world slides left; strafe right and the world
+        // must slide left too.
+        let mut camera = Camera::looking_at(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0));
+        let right = camera.right();
+
+        let mut input = Input::default();
+        input.keys.right = true;
+        let before = camera.position;
+        advance(&mut camera, &input, 1.0);
+        let strafed = camera.position - before;
+
+        assert!(
+            strafed.dot(right) > 0.001,
+            "strafing right moved the camera {strafed:?}, which is not towards its right {right:?}"
+        );
+
+        // And the mouse: moving the mouse right must turn the camera
+        // towards the right it had BEFORE the turn — the right vector
+        // turns with the camera, so comparing the new forward to the
+        // new right would compare two perpendicular things and prove
+        // nothing.
+        let mut camera = Camera::looking_at(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0));
+        let right_before = camera.right();
+        // A frame, not a second: a second of mouse movement is twelve
+        // radians of turn, which wraps past the right and around.
+        let input = Input {
+            mouse_dx: 100.0,
+            ..Input::default()
+        };
+        advance(&mut camera, &input, 1.0 / 60.0);
+        assert!(
+            camera.forward().dot(right_before) > 0.001,
+            "the mouse turned the camera away from its own right"
+        );
     }
 
     #[test]

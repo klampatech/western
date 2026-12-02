@@ -127,6 +127,8 @@ pub struct Geometry {
     meshes: BTreeMap<ChunkPos, ChunkGeometry>,
     /// The chunks whose mesh was built without all their neighbours.
     incomplete: BTreeSet<ChunkPos>,
+    /// The chunks waiting to be meshed again, one per frame.
+    pending: Vec<ChunkPos>,
     /// Bumped every time anything changes, so a caller can tell
     /// whether the list of chunks it is drawing is still current.
     generation: u64,
@@ -139,6 +141,7 @@ impl Geometry {
             plan,
             meshes: BTreeMap::new(),
             incomplete: BTreeSet::new(),
+            pending: Vec::new(),
             generation: 0,
         }
     }
@@ -191,22 +194,40 @@ impl Geometry {
     pub fn on_chunk_edited(&mut self, world: &ClientWorld, pos: ChunkPos) -> Vec<ChunkPos> {
         let mut changed = Vec::new();
 
+        // The edited chunk is meshed **at once**: the player must see
+        // their own edit straight away.
         if let Some(mesh) = world.mesh_chunk(pos) {
             self.set_mesh(world, pos, mesh);
             changed.push(pos);
         }
 
+        // The neighbours are **queued**, not meshed now. Four chunks of
+        // re-meshing in one frame is a visible hitch — measured: the
+        // edit's work came to 50ms in one frame — and the light along
+        // a border settles in a frame or two anyway. So they are meshed
+        // one per frame, and no frame pays for all of them at once.
         for neighbour in neighbours(pos) {
             if !world.has(neighbour) {
                 continue;
             }
-            if let Some(mesh) = world.mesh_chunk(neighbour) {
-                self.set_mesh(world, neighbour, mesh);
-                changed.push(neighbour);
+            if !self.pending.contains(&neighbour) {
+                self.pending.push(neighbour);
             }
         }
 
         changed
+    }
+
+    /// Mesh one of the chunks that was waiting to be meshed.
+    ///
+    /// One chunk per frame: the work is the same, but no frame pays
+    /// for all of it at once.
+    pub fn drain_pending(&mut self, world: &ClientWorld) -> Option<ChunkPos> {
+        let pos = self.pending.pop()?;
+        if let Some(mesh) = world.mesh_chunk(pos) {
+            self.set_mesh(world, pos, mesh);
+        }
+        Some(pos)
     }
 
     /// A chunk has gone: forget its geometry.

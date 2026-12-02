@@ -53,6 +53,13 @@ pub struct Options {
     pub index_path: PathBuf,
     /// The chunk to serve.
     pub chunk: (i32, i32),
+    /// Which build of the client to serve: `release` or `debug`.
+    ///
+    /// The release build is the default because the dev server is what
+    /// a person *plays*: a debug wasm meshes a chunk seven times
+    /// slower (measured: 62ms against 8ms), and the mesher runs on the
+    /// browser's main thread, so a debug client feels like a slow one.
+    pub profile: String,
 }
 
 impl Default for Options {
@@ -61,11 +68,27 @@ impl Default for Options {
             addr: "0.0.0.0:8080".to_string(),
             manifest_path: PathBuf::from("assets/textures/atlas.json"),
             atlas_path: PathBuf::from("assets/textures/atlas.png"),
-            wasm_path: PathBuf::from("target/wasm32-unknown-unknown/debug/western_client_bg.wasm"),
-            glue_path: PathBuf::from("target/wasm32-unknown-unknown/debug/western_client.js"),
+            wasm_path: PathBuf::from(
+                "target/wasm32-unknown-unknown/release/western_client_bg.wasm",
+            ),
+            glue_path: PathBuf::from("target/wasm32-unknown-unknown/release/western_client.js"),
             index_path: PathBuf::from("assets/web/index.html"),
             chunk: (0, 0),
+            profile: "release".to_string(),
         }
+    }
+}
+
+impl Options {
+    /// Point the client paths at a build profile.
+    ///
+    /// The profile is the directory the build lands in, so this is the
+    /// whole of the difference between a fast client and a slow one.
+    pub fn set_profile(&mut self, profile: &str) {
+        self.profile = profile.to_string();
+        let dir = PathBuf::from("target/wasm32-unknown-unknown").join(profile);
+        self.wasm_path = dir.join("western_client_bg.wasm");
+        self.glue_path = dir.join("western_client.js");
     }
 }
 
@@ -452,8 +475,8 @@ mod tests {
             manifest_path: root.join("assets/textures/atlas.json"),
             atlas_path: root.join("assets/textures/atlas.png"),
             index_path: root.join("assets/web/index.html"),
-            wasm_path: root.join("target/wasm32-unknown-unknown/debug/western_client_bg.wasm"),
-            glue_path: root.join("target/wasm32-unknown-unknown/debug/western_client.js"),
+            wasm_path: root.join("target/wasm32-unknown-unknown/release/western_client_bg.wasm"),
+            glue_path: root.join("target/wasm32-unknown-unknown/release/western_client.js"),
             ..Options::default()
         }
     }

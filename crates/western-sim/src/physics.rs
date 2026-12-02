@@ -15,6 +15,8 @@ use rapier3d::prelude::{
     ColliderBuilder, PhysicsWorld as RapierWorld, RigidBodyBuilder, RigidBodyHandle, Vector,
 };
 
+use std::collections::HashMap;
+
 use western_world::chunk::{CHUNK_SIZE, Chunk, ChunkPos};
 
 /// A position or direction in simulation space.
@@ -24,7 +26,7 @@ pub type Vec3 = [f32; 3];
 pub struct Terrain {
     /// Where the chunk is in the world.
     pub pos: ChunkPos,
-    /// The height of each column, row by row: `x + z * CHUNK_SIZE`.
+    /// The height of each column, row by row: `z * CHUNK_SIZE + x`.
     pub heights: Vec<f32>,
 }
 
@@ -212,6 +214,94 @@ impl Physics {
 
 fn vector(v: Vec3) -> Vector {
     Vector::new(v[0], v[1], v[2])
+}
+
+/// The ground of the chunks around a player.
+///
+/// The ground is the **collision**: it is built from the blocks, so a
+/// chunk whose blocks changed has to bring its ground with it, or the
+/// player walks through a block that is standing right there.
+///
+/// The client and the server each keep a copy of the ground — and they
+/// have to **agree**, or the player is pulled between two worlds and
+/// the reconciliation spends its life fighting. So there is one of
+/// these, in one place, and both use it.
+#[derive(Default)]
+pub struct Grounds {
+    terrain: HashMap<ChunkPos, Ground>,
+}
+
+/// One chunk's ground: the heights it is built from, and the physics
+/// that carries them.
+struct Ground {
+    terrain: Terrain,
+    handle: TerrainHandle,
+}
+
+impl Grounds {
+    /// An empty set of grounds.
+    pub fn new() -> Grounds {
+        Grounds {
+            terrain: HashMap::new(),
+        }
+    }
+
+    /// Put a chunk's ground into the physics, replacing whatever was
+    /// there.
+    ///
+    /// The new ground goes in **before** the old ground comes out: a
+    /// player standing on the changed blocks is never standing on
+    /// nothing for a frame. The new ground catches them, and then the
+    /// old ground is taken away.
+    pub fn put(&mut self, physics: &mut Physics, pos: ChunkPos, chunk: &Chunk) {
+        let terrain = Terrain::from_chunk(chunk);
+        let handle = physics.insert_terrain(&terrain);
+        let old = self.terrain.insert(pos, Ground { terrain, handle });
+        if let Some(old) = old {
+            physics.remove_terrain(&old.handle);
+        }
+    }
+
+    /// Take a chunk's ground away.
+    pub fn remove(&mut self, physics: &mut Physics, pos: ChunkPos) {
+        if let Some(old) = self.terrain.remove(&pos) {
+            physics.remove_terrain(&old.handle);
+        }
+    }
+
+    /// Is there ground for this chunk?
+    pub fn has(&self, pos: ChunkPos) -> bool {
+        self.terrain.contains_key(&pos)
+    }
+
+    /// The chunks that have ground.
+    pub fn positions(&self) -> Vec<ChunkPos> {
+        self.terrain.keys().copied().collect()
+    }
+
+    /// The height of the ground at a column, in blocks.
+    ///
+    /// This is the **collision**, not the picture: the ground is built
+    /// from the top of each column, so a block floating in the air
+    /// makes the whole column solid. The server shares the
+    /// simplification, which is what makes the two agree — and this is
+    /// how you can see it.
+    pub fn height_at(&self, x: i32, z: i32) -> Option<f32> {
+        let pos = ChunkPos::new(
+            x.div_euclid(CHUNK_SIZE as i32),
+            z.div_euclid(CHUNK_SIZE as i32),
+        );
+        let ground = self.terrain.get(&pos)?;
+        let local_x = x.rem_euclid(CHUNK_SIZE as i32) as usize;
+        let local_z = z.rem_euclid(CHUNK_SIZE as i32) as usize;
+        // The heights are stored z-major: the column at (x, z) is at
+        // `z * CHUNK_SIZE + x`.
+        ground
+            .terrain
+            .heights
+            .get(local_z * CHUNK_SIZE + local_x)
+            .copied()
+    }
 }
 
 #[cfg(test)]

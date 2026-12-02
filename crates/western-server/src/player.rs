@@ -29,7 +29,7 @@ use western_core::player::{
     BlockEdit, ChangedChunk, JoinReply, JoinRequest, PlayerInput, PlayerRoster, PlayerState,
     WorldRevisions,
 };
-use western_sim::{Physics, Player, Terrain, TerrainHandle, TickRate, Vec3};
+use western_sim::{Grounds, Physics, Player, TickRate, Vec3};
 use western_world::chunk::{CHUNK_SIZE, ChunkPos};
 
 use crate::world::World;
@@ -49,7 +49,11 @@ pub struct PlayerSession {
     physics: Physics,
     player: Player,
     /// The ground of each chunk around the player, as physics.
-    terrain: HashMap<ChunkPos, TerrainHandle>,
+    ///
+    /// This is the **shared** ground — the same one the client keeps —
+    /// because the client and the server have to agree about where the
+    /// ground is, or the player is pulled between two worlds.
+    terrain: Grounds,
     /// The inputs the client has sent that the server has not used.
     queue: VecDeque<PlayerInput>,
     /// The last input the server used.
@@ -85,7 +89,7 @@ impl PlayerSession {
         let surface = world.surface_height(x, z)?;
 
         let mut physics = Physics::new();
-        let mut terrain = HashMap::new();
+        let mut terrain = Grounds::new();
         // The ground around the spawn, so the player has somewhere to
         // stand on its very first tick.
         let here = ChunkPos::new(
@@ -95,8 +99,7 @@ impl PlayerSession {
         for dz in -TERRAIN_RADIUS..=TERRAIN_RADIUS {
             for dx in -TERRAIN_RADIUS..=TERRAIN_RADIUS {
                 let pos = ChunkPos::new(here.x + dx, here.z + dz);
-                let handle = insert_ground(world, &mut physics, pos);
-                terrain.insert(pos, handle);
+                terrain.put(&mut physics, pos, world.chunk(pos));
             }
         }
 
@@ -139,12 +142,14 @@ impl PlayerSession {
     /// that no longer exists. So an edit rebuilds the ground of the
     /// chunk it touched, for every player standing on it.
     fn rebuild_ground(&mut self, world: &mut World, pos: ChunkPos) {
-        let Some(old) = self.terrain.remove(&pos) else {
+        // Only a player who **has** the ground of that chunk needs it
+        // rebuilt. A player who does not have it must not be given it:
+        // the ground of a chunk the player has never been told about
+        // is not the player's to stand on.
+        if !self.terrain.has(pos) {
             return;
-        };
-        self.physics.remove_terrain(&old);
-        let handle = insert_ground(world, &mut self.physics, pos);
-        self.terrain.insert(pos, handle);
+        }
+        self.terrain.put(&mut self.physics, pos, world.chunk(pos));
     }
 
     /// Run one tick, if there is an input to run it on.
@@ -198,35 +203,26 @@ impl PlayerSession {
         for dz in -TERRAIN_RADIUS..=TERRAIN_RADIUS {
             for dx in -TERRAIN_RADIUS..=TERRAIN_RADIUS {
                 let pos = ChunkPos::new(here.x + dx, here.z + dz);
-                if self.terrain.contains_key(&pos) {
+                if self.terrain.has(pos) {
                     continue;
                 }
-                let handle = insert_ground(world, &mut self.physics, pos);
-                self.terrain.insert(pos, handle);
+                self.terrain.put(&mut self.physics, pos, world.chunk(pos));
             }
         }
 
         // The ground that has fallen out of range goes back.
         let stale: Vec<ChunkPos> = self
             .terrain
-            .keys()
+            .positions()
+            .into_iter()
             .filter(|pos| {
                 (pos.x - here.x).abs() > TERRAIN_RADIUS || (pos.z - here.z).abs() > TERRAIN_RADIUS
             })
-            .copied()
             .collect();
         for pos in stale {
-            if let Some(handle) = self.terrain.remove(&pos) {
-                self.physics.remove_terrain(&handle);
-            }
+            self.terrain.remove(&mut self.physics, pos);
         }
     }
-}
-
-/// Put the ground of a chunk into a physics world.
-fn insert_ground(world: &mut World, physics: &mut Physics, pos: ChunkPos) -> TerrainHandle {
-    let terrain = Terrain::from_chunk(world.chunk(pos));
-    physics.insert_terrain(&terrain)
 }
 
 /// The server's world: the terrain, and the players it owns.

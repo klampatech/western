@@ -629,6 +629,51 @@ mod tests {
         world
     }
 
+    /// How long does meshing one chunk take?
+    ///
+    /// This is a **measurement**, not a test: it prints the number and
+    /// asserts nothing, because a test that fails when the machine is
+    /// busy is a test that lies. It is `#[ignore]`d so it never runs in
+    /// CI, and you run it when you want the number:
+    ///
+    /// ```text
+    /// cargo test -p western-client --release mesh_timing -- --ignored --nocapture
+    /// cargo test -p western-client mesh_timing -- --ignored --nocapture
+    /// ```
+    ///
+    /// The two numbers are the whole story of the freeze: the mesher
+    /// runs on the browser's main thread, and a debug wasm is seven
+    /// times slower than a release one.
+    #[test]
+    #[ignore]
+    fn mesh_timing() {
+        // A flat chunk with a few blocks on it, meshed a hundred
+        // times, so the cost of one re-mesh can be read off a number.
+        let mut flat = vec![0u16; 16 * 128 * 16];
+        for y in 0..=30 {
+            for z in 0..16 {
+                for x in 0..16 {
+                    flat[y * 16 * 16 + z * 16 + x] = 1;
+                }
+            }
+        }
+        let mut world = ClientWorld::new(table(), manifest());
+        world
+            .insert(&chunk_from_flat(0, 0, &flat, &[0, 1]))
+            .unwrap();
+
+        let start = std::time::Instant::now();
+        let runs = 50;
+        for _ in 0..runs {
+            let mesh = world
+                .mesh_chunk(ChunkPos::new(0, 0))
+                .expect("the chunk meshed");
+            std::hint::black_box(mesh.vertex_count());
+        }
+        let each = start.elapsed() / runs;
+        println!("one chunk mesh: {each:?}");
+    }
+
     #[test]
     fn a_ray_finds_the_block_it_is_pointed_at() {
         let world = world_with(&[(8, 30, 8)]);

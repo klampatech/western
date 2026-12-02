@@ -407,6 +407,7 @@ async fn boot() -> Result<(), String> {
         &world,
         &geometry,
         &drawn,
+        &player,
         reply.id,
         place_block,
     );
@@ -615,6 +616,7 @@ fn apply_chunk(
     world: &Rc<RefCell<ClientWorld>>,
     geometry: &Rc<RefCell<Geometry>>,
     drawn: &Rc<RefCell<Vec<ChunkMesh>>>,
+    player: &Rc<RefCell<LocalPlayer>>,
     wire: &western_core::protocol::ChunkWire,
     edited: bool,
 ) -> bool {
@@ -632,6 +634,17 @@ fn apply_chunk(
             g.on_chunk_edited(&w, pos);
         } else {
             g.on_chunk(&w, pos);
+        }
+        // The ground is the collision, and the blocks it is built from
+        // just changed: a chunk that was edited brings its **new**
+        // ground with it, or the player walks through a block that is
+        // standing right there.
+        if let Some(chunk) = w.chunk(pos) {
+            if edited {
+                player.borrow_mut().on_chunk_edited(pos, chunk);
+            } else {
+                player.borrow_mut().on_chunk(pos, chunk);
+            }
         }
     }
     *drawn.borrow_mut() = geometry.borrow().chunks();
@@ -731,6 +744,7 @@ fn wire_input(
     world: &Rc<RefCell<ClientWorld>>,
     geometry: &Rc<RefCell<Geometry>>,
     drawn: &Rc<RefCell<Vec<ChunkMesh>>>,
+    player: &Rc<RefCell<LocalPlayer>>,
     id: u32,
     place_block: u16,
 ) {
@@ -805,6 +819,7 @@ fn wire_input(
         let world = world.clone();
         let geometry = geometry.clone();
         let drawn = drawn.clone();
+        let player = player.clone();
         Closure::<dyn FnMut(MouseEvent)>::new(move |event: MouseEvent| {
             let locked = web_sys::window()
                 .and_then(|w| w.document())
@@ -851,10 +866,11 @@ fn wire_input(
             let world = world.clone();
             let geometry = geometry.clone();
             let drawn = drawn.clone();
+            let player = player.clone();
             wasm_bindgen_futures::spawn_local(async move {
                 match send_edit(id, &edit).await {
                     Ok(wire) => {
-                        let applied = apply_chunk(&world, &geometry, &drawn, &wire, true);
+                        let applied = apply_chunk(&world, &geometry, &drawn, &player, &wire, true);
                         log(&format!(
                             "the server {} the block at {}, {}, {}",
                             if edit.block == 0 {
@@ -945,6 +961,20 @@ fn loop_frames(
         }
         // The camera eases toward the corrected position.
         player.borrow_mut().ease(delta);
+
+        // A chunk that was edited has neighbours whose light changed
+        // with it. They are meshed **one per frame**, so the frame that
+        // took the edit does not also pay for four more chunks of
+        // re-meshing.
+        {
+            let meshed = {
+                let w = world.borrow();
+                geometry.borrow_mut().drain_pending(&w)
+            };
+            if meshed.is_some() {
+                *drawn.borrow_mut() = geometry.borrow().chunks();
+            }
+        }
         {
             let eye = player.borrow().eye();
             let mut cam = camera.borrow_mut();
@@ -1074,6 +1104,7 @@ fn loop_frames(
             let geometry = geometry.clone();
             let drawn = drawn.clone();
             let seen = seen.clone();
+            let player = player.clone();
             wasm_bindgen_futures::spawn_local(async move {
                 let Ok(revisions) = fetch_revisions(since).await else {
                     return;
@@ -1086,7 +1117,7 @@ fn loop_frames(
                     }
                     match fetch_chunk(pos).await {
                         Ok(wire) => {
-                            apply_chunk(&world, &geometry, &drawn, &wire, true);
+                            apply_chunk(&world, &geometry, &drawn, &player, &wire, true);
                             log(&format!(
                                 "the world changed at {}, {} — revision {}",
                                 changed.x, changed.z, changed.revision

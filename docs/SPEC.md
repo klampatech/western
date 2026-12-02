@@ -1028,6 +1028,69 @@ in a picture, and the headless-playtest box (still unticked) is what
 would catch that. And the haze softens the far edge rather than hiding
 it: hiding it is a question about how much world to stream.
 
+**D33 — 2026-12-02 — The collision was a lie, and the freeze was a debug build.**
+Kyle played the edits on the dev server and found two things: a freeze
+after a block was placed or broken, and blocks that **another** client
+had placed had no collision — you could stand half-way inside one. Both
+were real, and both were the same kind of mistake: something that was
+built once and never built again.
+
+**The freeze was the mesher, and the mesher was in a debug build.** The
+mesher runs on the browser's **main thread** — it has to, it writes the
+geometry the renderer draws — and an edit re-meshes the chunk that
+changed **and its four neighbours**, because a chunk's light along its
+border belongs to the blocks next door. Measured, in the browser: a
+**debug** wasm meshes a chunk in **62ms** against **8ms** in release
+(the benchmark is in the tree: `cargo test -p western-client --release
+mesh_timing -- --ignored --nocapture`), and five chunks of that in one
+frame is a **457ms long task** — half a second of frozen picture, every
+time a block changed. Two fixes, and both of them are the honest ones:
+the dev server serves the **release** client by default, because a dev
+server is what a person *plays* and a debug wasm is eight times the
+size and seven times the work; and the neighbours are **spread over the
+frames that follow**, one chunk per frame, because the light along a
+border settles in a frame or two anyway. Measured after: **no long
+tasks at all**, and the worst frame **38ms** against a 25ms baseline —
+where before it was **504ms**.
+
+**The collision was the ground, and the ground was built once.** The
+ground *is* the collision: a column of colliders, built from the
+blocks. The client built it when the chunk arrived and **never again**
+— so a block another client placed was solid on the server and **air**
+in the client's own prediction, and the player walked into it and
+floated inside it. The fix is one rule: **a chunk that changes brings
+its ground with it**.
+
+But the fix needed a shape, because the rule was written **twice** —
+once in the client and once in the server — and that is exactly how the
+bug existed: the server rebuilt its ground on an edit and the client
+did not, and nothing said they had to agree. So the ground now lives in
+**one place**, in the simulation crate, and the client and the server
+both use it. Two details came out of writing it once:
+
+- The new ground goes in **before** the old ground comes out. A player
+  standing on the changed blocks is never standing on nothing for a
+  frame: the new ground catches them, and then the old ground is taken
+  away.
+- A player who does **not** have a chunk's ground is not given it. The
+  ground of a chunk the player was never told about is not the
+  player's to stand on.
+
+**The simplification, stated out loud:** the ground is a **column** —
+solid from the bottom of the world up to the top of the column — so a
+block floating in the air makes the whole column solid, and the picture
+shows air where the collision says stone. The client and the server
+share the simplification, which is what makes them agree; it is a lie
+you can see, and it is the price of a ground that is one collider per
+column instead of one per block.
+
+Rejected: meshing on a worker thread (the right answer eventually, and
+a big one — the mesher would need the world's blocks, not just a
+chunk); shortening the sun's shadow reach so the neighbours could not
+change (the mesas would stop casting long shadows, and the long shadow
+is the art direction); a per-block collider model (six thousand
+colliders for the chunks around one player).
+
 **D32 — 2026-12-02 — The server owns the edits: the client asks, the server decides, and the other client sees it.**
 The player was server-owned but the **world** was not: the client could
 not change a block at all, and when it could, the question of who owns
@@ -1237,6 +1300,27 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-02 — The collision was a lie, and the freeze was a debug build (D33).**
+- **Found by playing it.** Kyle tested the edits on the Tailscale dev
+  server: a freeze after an edit, and blocks placed by another client
+  with no collision — you could float half-way inside one.
+- **The freeze was the mesher in a debug build.** It runs on the
+  browser's main thread, and an edit re-meshes five chunks: **457ms**
+  of long task in a debug build, against **62ms** per chunk of meshing
+  against **8ms** in release. Fixed by serving the **release** client
+  by default and by spreading the neighbours' re-meshing over the
+  frames that follow. Measured after: **no long tasks**, worst frame
+  **38ms** against a 25ms baseline — before, **504ms**.
+- **The collision was the ground, built once and never again.** A
+  chunk that changes now **brings its ground with it**.
+- **The ground lives in one place now** — in the simulation crate, used
+  by the client and the server — because they have to agree about
+  where the ground is, and writing the rule twice is how they stopped
+  agreeing.
+- **The new ground goes in before the old ground comes out**, so a
+  player is never standing on nothing for a frame; and a player who
+  does not have a chunk's ground is not given it.
 
 **2026-12-02 — The server owns the edits (D32).**
 - **The client asks and the server decides.** A click says "break that"

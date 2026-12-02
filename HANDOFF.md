@@ -25,8 +25,14 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 and the client reconciles against it.** The spec's "the client holds no
 authoritative state" architecture check is **ticked, honestly**, and a
 second browser sees the first player's body **and the first player's
-edits**.
+edits** — with the same collision, because the ground lives in one
+place that both use.
 **Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
+**Dev server:** `http://100.95.111.112:8099/` — the server serves the
+**release** client by default (`--client-profile debug` for the slow
+one). A debug wasm meshes a chunk seven times slower, and the mesher
+runs on the browser's main thread, so the dev server used to freeze for
+half a second after every edit.
 **Canonical spec:** `docs/SPEC.md` (**D30** added; §7 and §8 updated)
 
 ### What landed (PR #12, branch `feature/server-authority`)

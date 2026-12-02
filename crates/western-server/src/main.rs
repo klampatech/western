@@ -89,6 +89,16 @@ fn options(args: &[String]) -> Options {
                 );
                 i += 3;
             }
+            // Where the world's edits are kept. The world is persisted
+            // by default, so the server has to be told to forget.
+            "--world" if i + 1 < args.len() => {
+                options.world_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--no-world" => {
+                options.world_path = None;
+                i += 1;
+            }
             _ => i += 1,
         }
     }

@@ -35,3 +35,6 @@ test-results/
 
 # OS noise
 .DS_Store
+
+# The world's edits — the dev server's world file
+.world/

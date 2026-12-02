@@ -34,7 +34,8 @@ use western_sim::TickRate;
 use western_world::chunk::ChunkPos;
 use western_world::terrain::{TerrainMaterials, TerrainParams};
 
-use crate::player::ServerWorld;
+use crate::persist::EditLog;
+use crate::player::{EditOutcome, ServerWorld};
 use crate::world::World;
 
 /// Where the server finds everything.
@@ -60,6 +61,14 @@ pub struct Options {
     /// slower (measured: 62ms against 8ms), and the mesher runs on the
     /// browser's main thread, so a debug client feels like a slow one.
     pub profile: String,
+    /// Where the world's edits are kept.
+    ///
+    /// `None` means the world is **not** persisted: the edits live in
+    /// the server's memory and are gone when it stops, which is the
+    /// behaviour this project had before D35. A path means the edits are
+    /// written down as they are made, so the world is the same world
+    /// the next time the server starts.
+    pub world_path: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -75,6 +84,10 @@ impl Default for Options {
             index_path: PathBuf::from("assets/web/index.html"),
             chunk: (0, 0),
             profile: "release".to_string(),
+            // The world is persisted by default: a server that forgets
+            // every hole the moment it stops is not the same world for
+            // everybody. `--no-world` turns it off.
+            world_path: Some(PathBuf::from(".world/edits.wed")),
         }
     }
 }
@@ -105,6 +118,13 @@ struct Assets {
 /// Serve until the process is stopped.
 pub fn serve(options: Options) -> Result<(), Box<dyn Error + Send + Sync>> {
     let (assets, world) = build_assets(&options)?;
+    // What the world file holds, said out loud. A server that quietly
+    // forgets a hole is worse than a server that says it forgot.
+    let world_file = match world.log().path() {
+        Some(path) => format!("{} — {} edits", path.display(), world.log().len()),
+        None => "not persisted — the edits live in memory only".to_string(),
+    };
+    let torn = world.log().torn();
     let server_world = Arc::new(ServerWorld::new(world, TickRate::DEFAULT));
 
     // The tick: the server's own clock. The players are simulated here,
@@ -135,6 +155,13 @@ pub fn serve(options: Options) -> Result<(), Box<dyn Error + Send + Sync>> {
         options.addr,
         options.chunk
     );
+    println!("western server: the world's edits are in {world_file}");
+    if torn > 0 {
+        eprintln!(
+            "western server: {torn} bytes at the end of the world file were a write that did \
+             not finish, and were skipped"
+        );
+    }
 
     let server = tiny_http::Server::http(&options.addr)?;
     for mut request in server.incoming_requests() {
@@ -286,11 +313,19 @@ fn handle(
                 );
             };
             match server.edit(id, &edit) {
-                Some(chunk) => (chunk, "application/octet-stream", 200),
-                None => (
+                EditOutcome::Saved(chunk) => (chunk, "application/octet-stream", 200),
+                EditOutcome::Refused => (
                     b"the server would not make that edit\n".to_vec(),
                     "text/plain; charset=utf-8",
                     400,
+                ),
+                // The server's problem, not the client's: the edit was
+                // not made, and the client is told so rather than being
+                // left to believe in a hole that is not there.
+                EditOutcome::NotSaved(why) => (
+                    format!("the edit was not saved: {why}\n").into_bytes(),
+                    "text/plain; charset=utf-8",
+                    500,
                 ),
             }
         }
@@ -374,8 +409,26 @@ fn build_assets(options: &Options) -> Result<(Assets, World), Box<dyn Error + Se
         atlas_rgba,
         world_json,
     };
-    let world = World::new(terrain_materials(&manifest), TerrainParams::default());
+    let world = world_for(options, &manifest)?;
     Ok((assets, world))
+}
+
+/// The world the server serves: the country, and the edits on top of it.
+///
+/// The edits are kept in a file, so the world is the same world the
+/// next time the server starts. Without a file the edits live in
+/// memory only, and the country is regenerated from nothing — which is
+/// what the world did before D35.
+fn world_for(
+    options: &Options,
+    manifest: &AtlasManifest,
+) -> Result<World, Box<dyn Error + Send + Sync>> {
+    let params = TerrainParams::default();
+    let log = match &options.world_path {
+        Some(path) => EditLog::open(path.clone(), params.seed)?,
+        None => EditLog::memory(params.seed),
+    };
+    Ok(World::with_log(terrain_materials(manifest), params, log))
 }
 
 /// The materials the terrain is made of, looked up in the manifest.
@@ -477,6 +530,10 @@ mod tests {
             index_path: root.join("assets/web/index.html"),
             wasm_path: root.join("target/wasm32-unknown-unknown/release/western_client_bg.wasm"),
             glue_path: root.join("target/wasm32-unknown-unknown/release/western_client.js"),
+            // A test does not get a world of its own: the world file
+            // lives in the repository, and a test run must not leave one
+            // behind. The world under test is the country, not the file.
+            world_path: None,
             ..Options::default()
         }
     }

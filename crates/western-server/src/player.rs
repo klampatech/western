@@ -225,6 +225,48 @@ impl PlayerSession {
     }
 }
 
+/// What the server did with an edit a client asked for.
+///
+/// The three answers are three different things, and the client is told
+/// which one it got: an edit that was **made**, an edit that was
+/// **refused**, and an edit that could not be **written down**. The
+/// last one is not the same as the second — the world did not change,
+/// but the reason is the server's problem, not the client's.
+#[derive(Debug)]
+pub enum EditOutcome {
+    /// The edit was made and written down. The chunk is the one the
+    /// server changed.
+    Saved(Vec<u8>),
+    /// The server would not make the edit: the client is not in the
+    /// session, the position is outside the world, or the edit was not a
+    /// break or a place.
+    Refused,
+    /// The edit could not be written down, so the world did not change.
+    /// The world file is what makes the hole real, and a hole that
+    /// cannot be remembered is not a hole.
+    NotSaved(String),
+}
+
+impl EditOutcome {
+    /// Whether the edit was made.
+    pub fn is_saved(&self) -> bool {
+        matches!(self, EditOutcome::Saved(_))
+    }
+
+    /// Whether the server refused the edit.
+    pub fn is_refused(&self) -> bool {
+        matches!(self, EditOutcome::Refused)
+    }
+
+    /// The chunk the server changed, if it made the edit.
+    pub fn chunk(&self) -> Option<&[u8]> {
+        match self {
+            EditOutcome::Saved(chunk) => Some(chunk),
+            _ => None,
+        }
+    }
+}
+
 /// The server's world: the terrain, and the players it owns.
 ///
 /// The terrain and the players are locked separately. Generating a
@@ -338,15 +380,12 @@ impl ServerWorld {
     /// built from the old blocks; and the changed chunk comes back, so
     /// the client draws what the server decided rather than what it
     /// hoped for.
-    ///
-    /// `None` means the client is not in the session, or the edit was
-    /// outside the world.
-    pub fn edit(&self, id: u32, edit: &BlockEdit) -> Option<Vec<u8>> {
+    pub fn edit(&self, id: u32, edit: &BlockEdit) -> EditOutcome {
         let mut players = self.players.lock().unwrap_or_else(|e| e.into_inner());
         let mut world = self.world.lock().unwrap_or_else(|e| e.into_inner());
 
         if !players.sessions.contains_key(&id) {
-            return None;
+            return EditOutcome::Refused;
         }
         let block = BlockId::from_raw(edit.block);
 
@@ -354,18 +393,27 @@ impl ServerWorld {
         // with another block is not an edit — it is a way to erase a
         // wall without breaking it — so only a break (solid to air) or
         // a place (air to solid) is allowed.
-        let existing = world.block_at(edit.x, edit.y, edit.z)?;
+        let Some(existing) = world.block_at(edit.x, edit.y, edit.z) else {
+            return EditOutcome::Refused;
+        };
         if existing.is_air() == block.is_air() {
-            return None;
+            return EditOutcome::Refused;
         }
 
-        let (pos, _) = world.set_block(edit.x, edit.y, edit.z, block)?;
+        let (pos, _) = match world.set_block(edit.x, edit.y, edit.z, block) {
+            Ok(Some(made)) => made,
+            Ok(None) => return EditOutcome::Refused,
+            // The edit could not be written down, so the world did not
+            // change. The server says so rather than letting a client
+            // believe in a hole that is not there.
+            Err(why) => return EditOutcome::NotSaved(why.to_string()),
+        };
 
         for session in players.sessions.values_mut() {
             session.rebuild_ground(&mut world, pos);
         }
 
-        Some(world.wire(pos))
+        EditOutcome::Saved(world.wire(pos))
     }
 
     /// The world's revision, and the chunks that changed since the
@@ -625,13 +673,12 @@ mod tests {
             z: 8,
             block: 0,
         };
-        let chunk = server
-            .edit(reply.id, &edit)
-            .expect("the server made the edit");
+        let outcome = server.edit(reply.id, &edit);
+        let chunk = outcome.chunk().expect("the server made the edit");
 
         // The chunk that comes back is the server's copy, and the block
         // is gone from it.
-        let wire = western_core::protocol::ChunkWire::decode(&chunk).expect("the chunk decoded");
+        let wire = western_core::protocol::ChunkWire::decode(chunk).expect("the chunk decoded");
         let flat = western_core::protocol::chunk_to_flat(&wire).expect("the chunk unpacked");
         let index = |x: usize, z: usize| x + z * 16 + (surface as usize - 1) * 16 * 16;
         assert_eq!(
@@ -659,6 +706,7 @@ mod tests {
         };
         server
             .edit(reply.id, &edit)
+            .chunk()
             .expect("the server made the edit");
 
         // The edit is reported once, and only to a client that has not
@@ -687,7 +735,7 @@ mod tests {
             block: 3,
         };
         assert!(
-            server.edit(9999, &edit).is_none(),
+            server.edit(9999, &edit).is_refused(),
             "a client that never joined changed the world"
         );
         assert_eq!(server.revisions(0).revision, 0);
@@ -704,7 +752,7 @@ mod tests {
             z: 8,
             block: 3,
         };
-        assert!(server.edit(reply.id, &edit).is_none());
+        assert!(server.edit(reply.id, &edit).is_refused());
         assert_eq!(server.revisions(0).revision, 0);
     }
 
@@ -730,7 +778,7 @@ mod tests {
             block: 3,
         };
         assert!(
-            server.edit(reply.id, &overwrite).is_none(),
+            server.edit(reply.id, &overwrite).is_refused(),
             "the server let a solid block be silently replaced"
         );
         assert_eq!(server.revisions(0).revision, 0);
@@ -742,7 +790,7 @@ mod tests {
             z: 8,
             block: 0,
         };
-        assert!(server.edit(reply.id, &break_it).is_some());
+        assert!(server.edit(reply.id, &break_it).is_saved());
         assert_eq!(server.revisions(0).revision, 1);
 
         // And placing into the hole it left is fine too.
@@ -752,7 +800,7 @@ mod tests {
             z: 8,
             block: 3,
         };
-        assert!(server.edit(reply.id, &fill_it).is_some());
+        assert!(server.edit(reply.id, &fill_it).is_saved());
         assert_eq!(server.revisions(0).revision, 2);
     }
 }

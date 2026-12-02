@@ -19,7 +19,7 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 
 ---
 
-## ⚠️ CURRENT STATE — 2026-12-02 (after PR #12 — server authority)
+## ⚠️ CURRENT STATE — 2026-12-02 (after PR #12, merged — server authority)
 
 **Phase:** 0 — proof. **The server owns the player now, and the client
 reconciles against it.** The spec's "the client holds no authoritative
@@ -28,7 +28,7 @@ sees the first one's player.
 **Repo:** `github.com/klampatech/western` (public) · local `~/Development/western`
 **Canonical spec:** `docs/SPEC.md` (**D30** added; §7 and §8 updated)
 
-### What landed (PR #12, branch `feature/server-authority`)
+### What landed (PR #12 — **merged** into `main` as `e428af7`)
 
 - **The server owns the player.** `crates/western-server/src/player.rs`
   is new: a `PlayerSession` per client, owning a `western-sim` player,
@@ -100,6 +100,17 @@ sees the first one's player.
 - **WebTransport** — not started. **Persistence across a reload** — not
   started. **Town, horse, NPC, headless CI playtest** — not started.
 
+### Playtest status
+
+**A human can open two browser tabs and watch one player move in the
+other.** The player is a body, the world is bigger than one chunk, and
+the *server* owns the body — the client predicts and is corrected. That
+is three of the Phase 0 boxes and both architecture checks, with the
+"same edits" half of one still to do.
+
+The picture was judged by looking at it and measured: the other player's
+body is 571 pixels of one frame, and the ground behind it is untouched.
+
 ### The ONE next task
 
 > **Break and place blocks — with the server owning the edits.**
@@ -123,9 +134,9 @@ WebTransport. One task.
 
 ### How to pick this up
 
-1. `git checkout main && git pull` — `main` is `ba58687` (PR #10
-   merged). This file is current on the branch `feature/server-authority`
-   (PR #12); after that merges it is on `main` too.
+1. `git checkout main && git pull` — `main` is `e428af7` (PR #12
+   merged). PR #13 (the diagnostic switches, tested) is open on
+   `feature/diagnostic-switch-tests`.
 2. `bash tools/build-client.sh`, then
    `cargo run -p western-server -- --serve --addr 0.0.0.0:8099`.
    The dev server re-reads client files per request and caches the
@@ -152,7 +163,15 @@ WebTransport. One task.
 - **The art direction** — the direction has to be chosen from the
   concept art before content production, because the direction changes
   the asset pipeline and the pipeline is expensive to build twice.
-  **Waiting on Kyle.** Recommendation on the table: *strata canyon town*.
+  **Waiting on Kyle.** Recommendation on the table: *strata canyon town*
+  (reading 09). **The renders are saved and tracked in git** —
+  `concept-art/concepts/*.png` are the nine at 1280×720,
+  `concept-art/_shortlist.png` is a Discord-sized three-up (1156×1280),
+  `concept-art/_contact-sheet-chat.png` is all nine, and
+  `docs/ART-DIRECTION.md` is the write-up. *Show Kyle the sheets
+  rather than describing them:* on 2026-12-02 he asked where the images
+  were, because they had never been posted to Discord — they had been
+  generated, committed, and then left sitting on his disk.
 - **The character** — the open question, and where Blender/MCP becomes
   necessary (**D21**). The renders proved a negative prompt cannot fix
   a square-headed minifig; this needs a three-way prototype.
@@ -165,8 +184,10 @@ WebTransport. One task.
 - **Kyle: choose the art direction** (one decision, unblocks the asset
   pipeline's shape). Recommendation on the table: *strata canyon town*.
   Not chased.
-- **Kyle: approve PR #12** (the server authority). It carries the spec
-  decision **D30**, so it needs his tap before `main` has it.
+- **Kyle: approve PR #13** (the diagnostic switches, tested — a small
+  hardening of PR #12's proof surfaces, no game behaviour change).
+- **PR #12 is merged** — the server authority, with spec decision
+  **D30**.
 - Nothing else is blocked.
 
 ---

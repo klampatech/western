@@ -141,6 +141,15 @@ takes it away; that is the control.
   frame** over the same view without it — 43 against 24 — and on a
   real GPU the absolute number will be far better while the
   difference stays.
+  - **The cost is in the draw, not the mesher.** The frame time is
+    flat from the first second (60 ms while the chunks load, then 44
+    ms steady), so it is not the meshing of the boxes.
+  - **The town's 557 boxes become 15,496 quads** — about 28 a box,
+    because every face is split into cells of no more than one block
+    so the material repeats instead of stretching. That is the number
+    that grows with the generator, and it is the one to watch.
+    Everything the mesher draws, it draws: there is no occlusion
+    pass, so the underside of a boardwalk is drawn too.
 - **A capture must not change the world it measures.** A click on the
   canvas is an edit, and the browser takes the mouse to take the
   picture — so the capture was chewing holes in the world it was

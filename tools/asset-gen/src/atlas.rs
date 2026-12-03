@@ -21,6 +21,18 @@ use crate::materials::{self, MATERIALS, Material};
 pub const TILE_SIZE: usize = 32;
 /// Tiles along one edge of the atlas.
 pub const GRID: usize = 16;
+/// Padding around every tile, filled with the tile's own edge pixels.
+///
+/// The client samples the atlas **linearly**, so a tile that butts
+/// against its neighbour takes a half-pixel of that neighbour at
+/// every edge — the seam between two textures smears, and it swims as
+/// the camera moves, which is what Kyle saw as textures flashing
+/// along the buildings. A gutter of the tile's own colour ends the
+/// smear: the sample at the edge reads the tile's own edge instead of
+/// the neighbour's.
+pub const GUTTER: usize = 2;
+/// A tile and its gutter.
+pub const CELL: usize = TILE_SIZE + GUTTER * 2;
 /// Tiles per material.
 pub const VARIANTS: usize = 4;
 
@@ -64,16 +76,16 @@ pub fn variant_seed(material_index: usize, variant: usize) -> u32 {
 
 /// Paint every material, in every variant, into the atlas.
 pub fn build() -> Atlas {
-    let width = TILE_SIZE * GRID;
-    let height = TILE_SIZE * GRID;
+    let width = CELL * GRID;
+    let height = CELL * GRID;
     let mut pixels = vec![0u8; width * height * 4];
     let mut tiles = Vec::with_capacity(MATERIALS.len() * VARIANTS);
 
     for (material_index, material) in MATERIALS.iter().enumerate() {
         for variant in 0..VARIANTS {
             let index = material_index * VARIANTS + variant;
-            let origin_x = (index % GRID) * TILE_SIZE;
-            let origin_y = (index / GRID) * TILE_SIZE;
+            let origin_x = (index % GRID) * CELL + GUTTER;
+            let origin_y = (index / GRID) * CELL + GUTTER;
             let seed = variant_seed(material_index, variant);
 
             for y in 0..TILE_SIZE {
@@ -95,6 +107,8 @@ pub fn build() -> Atlas {
                 }
             }
 
+            bleed(&mut pixels, width, origin_x, origin_y);
+
             tiles.push(Tile {
                 material,
                 variant,
@@ -110,6 +124,43 @@ pub fn build() -> Atlas {
         height,
         pixels,
         tiles,
+    }
+}
+
+/// Spread the tile's own edge pixels into its gutter.
+///
+/// A gutter of the tile's own colour is what stops the linear sampler
+/// at the tile's edge from reading the tile next door.
+fn bleed(pixels: &mut [u8], width: usize, origin_x: usize, origin_y: usize) {
+    fn at(pixels: &[u8], width: usize, x: usize, y: usize) -> [u8; 4] {
+        let offset = (y * width + x) * 4;
+        [
+            pixels[offset],
+            pixels[offset + 1],
+            pixels[offset + 2],
+            pixels[offset + 3],
+        ]
+    }
+    fn put(pixels: &mut [u8], width: usize, x: usize, y: usize, colour: [u8; 4]) {
+        let offset = (y * width + x) * 4;
+        pixels[offset..offset + 4].copy_from_slice(&colour);
+    }
+
+    for step in 1..=GUTTER {
+        // The top and bottom edges.
+        for x in origin_x..origin_x + TILE_SIZE {
+            let top = at(pixels, width, x, origin_y);
+            let bottom = at(pixels, width, x, origin_y + TILE_SIZE - 1);
+            put(pixels, width, x, origin_y - step, top);
+            put(pixels, width, x, origin_y + TILE_SIZE - 1 + step, bottom);
+        }
+        // The left and right edges.
+        for y in origin_y..origin_y + TILE_SIZE {
+            let left = at(pixels, width, origin_x, y);
+            let right = at(pixels, width, origin_x + TILE_SIZE - 1, y);
+            put(pixels, width, origin_x - step, y, left);
+            put(pixels, width, origin_x + TILE_SIZE - 1 + step, y, right);
+        }
     }
 }
 
@@ -140,6 +191,7 @@ pub fn manifest(atlas: &Atlas) -> String {
     out.push_str("{\n");
     out.push_str("  \"atlas\": \"atlas.png\",\n");
     out.push_str(&format!("  \"tile_size\": {TILE_SIZE},\n"));
+    out.push_str(&format!("  \"gutter\": {GUTTER},\n"));
     out.push_str(&format!("  \"grid\": {GRID},\n"));
     out.push_str(&format!("  \"variants\": {VARIANTS},\n"));
     out.push_str("  \"materials\": [\n");
@@ -207,9 +259,62 @@ mod tests {
     #[test]
     fn the_atlas_is_a_grid_of_tiles() {
         let atlas = build();
-        assert_eq!(atlas.width, TILE_SIZE * GRID);
-        assert_eq!(atlas.height, TILE_SIZE * GRID);
+        assert_eq!(atlas.width, CELL * GRID);
+        assert_eq!(atlas.height, CELL * GRID);
         assert_eq!(atlas.pixels.len(), atlas.width * atlas.height * 4);
+    }
+
+    #[test]
+    fn every_tile_has_a_gutter_of_its_own_colour() {
+        // The client samples the atlas linearly, so a tile that butts
+        // against its neighbour takes a half-pixel of that neighbour
+        // at every edge. The gutter is what ends the smear, and it
+        // only works if it is the tile's own colour.
+        let atlas = build();
+        let pixel = |x: usize, y: usize| {
+            let offset = (y * atlas.width + x) * 4;
+            [
+                atlas.pixels[offset],
+                atlas.pixels[offset + 1],
+                atlas.pixels[offset + 2],
+                atlas.pixels[offset + 3],
+            ]
+        };
+
+        for tile in &atlas.tiles {
+            for step in 1..=GUTTER {
+                // The top and bottom edges.
+                for x in tile.x..tile.x + TILE_SIZE {
+                    assert_eq!(
+                        pixel(x, tile.y - step),
+                        pixel(x, tile.y),
+                        "tile {} has the wrong gutter above it",
+                        tile.index
+                    );
+                    assert_eq!(
+                        pixel(x, tile.y + TILE_SIZE - 1 + step),
+                        pixel(x, tile.y + TILE_SIZE - 1),
+                        "tile {} has the wrong gutter below it",
+                        tile.index
+                    );
+                }
+                // The left and right edges.
+                for y in tile.y..tile.y + TILE_SIZE {
+                    assert_eq!(
+                        pixel(tile.x - step, y),
+                        pixel(tile.x, y),
+                        "tile {} has the wrong gutter to its left",
+                        tile.index
+                    );
+                    assert_eq!(
+                        pixel(tile.x + TILE_SIZE - 1 + step, y),
+                        pixel(tile.x + TILE_SIZE - 1, y),
+                        "tile {} has the wrong gutter to its right",
+                        tile.index
+                    );
+                }
+            }
+        }
     }
 
     #[test]

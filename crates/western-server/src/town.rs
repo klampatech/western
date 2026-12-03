@@ -1689,6 +1689,7 @@ mod tests {
         AtlasManifest {
             atlas: "atlas.png".to_string(),
             tile_size: 32,
+            gutter: 0,
             grid: 16,
             variants: 4,
             materials: names

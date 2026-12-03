@@ -70,10 +70,16 @@ were worth doing. **Four are done in this branch; four are not.**
    water tower, where it is on the skyline. Its wheel faces **south**,
    because the sun is in the west and a little to the south, and a
    wheel facing away from the sun is always a dark shape.
-3. **Textures flashed along the buildings and steps.** A hundred of the
-   town's boxes had a face exactly coplanar with the ground, and two
-   coplanar surfaces fight for the depth test — which is D40's rule,
-   and the fix is in the mesher, not in the town.
+3. **Textures flashed along the buildings and steps.** This had two
+   causes, and both are fixed.
+   - A hundred of the town's boxes had a face exactly coplanar with
+     the ground they stood on, and two coplanar surfaces fight for the
+     depth test — which one wins changes as the camera moves, so the
+     texture flashes. That is D40's rule, in the mesher, not the town.
+   - The atlas was packed with no gutter and the client samples it
+     linearly, so every texture edge took a half-pixel of the tile next
+     door — and that half-pixel moved with the camera too. That is
+     D41's gutter.
 4. **The town had a blank end.** The road stopped dead and the first
    thing on the left was a bare gable wall. The road now runs on past
    the south end and thins out into the country, and the town's sign

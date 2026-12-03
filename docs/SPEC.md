@@ -897,6 +897,26 @@ sign and the sheriff's sign are **gone**, the assay office's sign and
 the saloon's are not; three roofs carry a patch of another material.
 The pictures are in `docs/proofs/`.
 
+**D41 — 2026-12-02 — A tile keeps its colour to its own edge.**
+The atlas was packed with **no gutter**: every tile butted straight
+against its neighbour, and the client samples the atlas **linearly**.
+So every texture edge took a half-pixel of the tile next door, and
+because the sample point moves with the camera, that half-pixel moved
+too — the seam between two textures shimmered as you walked. It is the
+other half of what Kyle saw as textures flashing along the buildings.
+
+The atlas now gives every tile a **two-pixel gutter of its own edge
+pixels**, and the manifest carries the gutter's width, so the client
+knows where the tile ends. The tile's rectangle in the atlas is the
+*inner* one — the gutter is deliberately left out of the texture
+coordinates — so the linear sampler at a tile's edge reads the gutter,
+which is the tile's own colour, and never the neighbour's.
+
+Rejected: nearest-neighbour sampling (it would end the shimmer, but it
+would also take the smoothing off every surface in the game, and the
+art direction wants the softer read); bigger tiles (a bigger tile is
+not a gutter — the seam is still there).
+
 **D40 — 2026-12-02 — A detail box's face never fights the surface it
 stands on.**
 Kyle's walk video showed textures **flashing** along the buildings and
@@ -1696,6 +1716,13 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-02 — A tile keeps its colour to its own edge (D41).**
+The atlas had no gutter and the client samples it linearly, so every
+texture edge took a half-pixel of the tile next door, and that
+half-pixel moved with the camera: the seams between textures shimmered
+as you walked. Every tile now has a two-pixel gutter of its own edge
+pixels, and the manifest carries the gutter's width.
 
 **2026-12-02 — A detail box's face never fights the ground (D40).**
 Kyle's walk video showed textures flashing along the buildings and the

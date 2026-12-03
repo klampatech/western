@@ -1,6 +1,7 @@
 {
   "atlas": "atlas.png",
   "tile_size": 32,
+  "gutter": 2,
   "grid": 16,
   "variants": 4,
   "materials": [

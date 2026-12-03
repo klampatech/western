@@ -114,8 +114,8 @@ takes it away; that is the control.
 ### What was verified, and how
 
 - **Native:** `cargo fmt --all --check` clean, `cargo clippy --workspace
-  --all-targets -- -D warnings` clean, `cargo test --workspace` — **220
-  pass, 0 fail** (210 before this change).
+  --all-targets -- -D warnings` clean, `cargo test --workspace` — **223
+  pass, 0 fail** (220 before this change).
 - **Over the wire:** the town puts **557 detail boxes** into the
   world's chunks; the `--no-town` control puts **none**. Each chunk
   grows by exactly **thirty bytes a box**: chunk (2,−2) from 1,998 to
@@ -127,12 +127,21 @@ takes it away; that is the control.
   servers of the same country — one with the town, one with
   `--no-town` — and the same camera
   (`?cam=42,23,5&look=42,24,-27`). The strong difference (channel
-  delta > 60) is **157,092 pixels** in a 780×437 frame. The difference
+  delta > 60) is **157,088 pixels** in a 780×437 frame. The difference
   is a picture of a street and nothing else: the mesa, the sky and the
   ground around it are untouched. The pictures are in `docs/proofs/`.
   **The client's log panel is HTML**: hide `#panel` and `#log` with
   `document.getElementById('panel').style.display='none'` before a
   capture, or the picture is half log.
+- **A capture must not change the world it measures.** A click on the
+  canvas is an edit, and the browser takes the mouse to take the
+  picture — so the capture was chewing holes in the world it was
+  photographing (forty-seven spurious edits, found in
+  `.world/edits.wed` around the town). The client now has **`?edit=0`**
+  beside its other diagnostic switches, and **every capture URL carries
+  it**. The forty-seven edits were taken back out; the backup is at
+  `.world/edits.wed.captures-backup` and the file is back to the
+  ninety-nine the earlier proof left.
 - **The weathering is visible in the wire.** The general store's sign
   and the sheriff's sign are **gone**; the assay office's sign and the
   saloon's are not. Three roofs carry a patch of another material. The

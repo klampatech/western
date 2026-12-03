@@ -742,6 +742,22 @@ fn wire_input(
     place_block: u16,
 ) {
     let window = web_sys::window().expect("there is a window");
+    // ?edit=0 turns the client's **edits** off: the clicks that break a
+    // block and put one back.
+    //
+    // A capture clicks the canvas -- that is how the browser takes the
+    // mouse -- and a click in this game is an edit, so a photograph of
+    // the world was chewing holes in it. The world is the thing being
+    // measured, so a measurement must not change it.
+    let edits = !crate::diagnostics::is_in(
+        &web_sys::window()
+            .map(|w| w.location())
+            .and_then(|l| l.search().ok())
+            .unwrap_or_default(),
+        crate::diagnostics::EDIT,
+        crate::diagnostics::OFF,
+    );
+
     let set_key = |input: &Rc<RefCell<Input>>, code: &str, down: bool| {
         let mut state = input.borrow_mut();
         let keys = &mut state.keys;
@@ -814,6 +830,10 @@ fn wire_input(
         let drawn = drawn.clone();
         let player = player.clone();
         Closure::<dyn FnMut(MouseEvent)>::new(move |event: MouseEvent| {
+            if !edits {
+                log("edits are off");
+                return;
+            }
             let locked = web_sys::window()
                 .and_then(|w| w.document())
                 .and_then(|d| d.pointer_lock_element())

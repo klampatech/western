@@ -897,6 +897,29 @@ sign and the sheriff's sign are **gone**, the assay office's sign and
 the saloon's are not; three roofs carry a patch of another material.
 The pictures are in `docs/proofs/`.
 
+**D38 — 2026-12-02 — A capture must not change the world it measures.**
+A click on the canvas is an **edit** — the left button breaks the block
+you are looking at — and a photograph of the world clicks the canvas to
+take the mouse. So the proof capture was chewing holes in the very
+world it was photographing: forty-seven spurious block edits, a trail
+of broken ground and misplaced adobe around the town, sitting in
+`.world/edits.wed` as if a player had done it.
+
+The rule: **a measurement must not change what it measures.** The
+client grows a **diagnostic switch**, `?edit=0`, which turns the edits
+off; every proof capture carries it. The switch is in the diagnostics
+family with `?desync=`, `?reconcile=` and `?others=`, and it has a
+permanent test beside them — the same discipline the other switches
+have. The forty-seven edits were taken back out of the world file (the
+backup is kept), and the file is back to the ninety-nine edits the
+earlier proof left.
+
+Rejected: capturing without the switch and hoping the harness does not
+click; running the proof against a copy of the world (then the copy
+and the world drift apart, and the copy is not the thing being
+measured); deleting the world's edit log (it holds the proof's own
+pit).
+
 **D37 — 2026-12-02 — The street has a boardwalk, and the buildings are hollow.**
 The first town had walls and a roof and no **street**. D36's town was a
 row of boxes beside a strip of dirt, and the only thing that showed it
@@ -951,7 +974,7 @@ bytes a box** — chunk (2,−2) from 1,998 to 8,088 (203 boxes), chunk
 (61), chunk (3,−1) from 2,903 to 4,103 (40), chunk (2,0) from 2,201 to
 3,221 (34), chunk (1,−2) from 1,944 to 2,874 (31), chunk (3,−2) from
 2,261 to 2,471 (7). In the browser, the town and the control — the same
-camera, the same country, the town taken away — differ by **157,092
+camera, the same country, the town taken away — differ by **157,088
 pixels** of strong difference in a 780×437 frame, and the difference is
 a picture of a street. The pictures are in `docs/proofs/`.
 
@@ -1632,6 +1655,16 @@ character treatment by prompt.
 
 ## 13. Session log
 
+**2026-12-02 — A capture must not change the world it measures (D38).**
+The proof capture was editing the world. Forty-seven block edits —
+broken ground and misplaced adobe, a trail through the town — turned up
+in `.world/edits.wed`, and the only source of an edit is the client's
+mouse handler, so the browser that was taking the pictures was clicking
+the canvas. The client grows `?edit=0` beside its other diagnostic
+switches, with a test beside theirs; every capture carries it. The
+forty-seven edits were taken back out, the backup kept, and the file is
+back to the ninety-nine the earlier proof left.
+
 **2026-12-02 — The street has a boardwalk, and the buildings are hollow (D37).**
 - **The street was wrong.** D36's town was a row of boxes beside a
   strip of dirt; the picture showed it. A western main street is a row
@@ -1652,7 +1685,7 @@ character treatment by prompt.
   stepped gable, a steeple and a cross, and a windmill with a braced
   tower and a wheel.
 - **Verified**: 557 detail boxes against none in the `--no-town`
-  control, thirty bytes a box on the wire exactly, and 157,092 pixels
+  control, thirty bytes a box on the wire exactly, and 157,088 pixels
   of strong difference in the browser against the control.
 - **Not done**: the buildings do not **collide** — the collision is a
   height map of the ground, so the player walks through a wall, and

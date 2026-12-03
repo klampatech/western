@@ -37,7 +37,8 @@ and whose middle is empty.
 
 ### `town-pass2-diff.png` — the difference between the two
 
-Every pixel where the two differ, in white. The white is the town.
+Every pixel where the two differ, in white, over the dimmed picture.
+The white is the town.
 
 ### The second pass's numbers
 
@@ -48,7 +49,7 @@ Every pixel where the two differ, in white. The white is the town.
   (181), chunk (1,−1) from 3,469 to 5,299 (61), chunk (3,−1) from 2,903
   to 4,103 (40), chunk (2,0) from 2,201 to 3,221 (34), chunk (1,−2) from
   1,944 to 2,874 (31), chunk (3,−2) from 2,261 to 2,471 (7).
-- **157,092 pixels** of strong difference (channel delta > 60) in a
+- **157,088 pixels** of strong difference (channel delta > 60) in a
   780×437 frame, out of 340,860.
 
 ### The first pass — the town, from the south end of the street

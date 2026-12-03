@@ -82,10 +82,15 @@ impl Default for TerrainParams {
 /// The terrain needs *repeatable* features — the same world every time
 /// from the same seed — and the noise lattice does not give that. This
 /// does.
-struct Rng(u64);
+///
+/// It is public because the town stamps its wear with the **same**
+/// generator: a building's weathering is part of the world, and it has
+/// to come back the same every time the server starts.
+pub struct Rng(u64);
 
 impl Rng {
-    fn new(seed: u32) -> Self {
+    /// A generator for the given seed.
+    pub fn new(seed: u32) -> Self {
         Self(
             (seed as u64)
                 .wrapping_mul(0x9E37_79B9_7F4A_7C15)
@@ -93,7 +98,8 @@ impl Rng {
         )
     }
 
-    fn next_u64(&mut self) -> u64 {
+    /// The next number in the sequence.
+    pub fn next_u64(&mut self) -> u64 {
         // SplitMix64.
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.0;
@@ -103,7 +109,7 @@ impl Rng {
     }
 
     /// A float in [0, 1).
-    fn next_f32(&mut self) -> f32 {
+    pub fn next_f32(&mut self) -> f32 {
         (self.next_u64() >> 40) as f32 / (1u32 << 24) as f32
     }
 

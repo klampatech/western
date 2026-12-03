@@ -25,7 +25,7 @@
 //! count is trivial for a GPU, and the output shape is the same either
 //! way, so merging can be added later without touching the renderer.
 
-use western_core::BlockId;
+use western_core::{BlockId, DetailBox};
 
 /// A vertex of a quad.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -198,16 +198,58 @@ const FACES: [Face; 6] = [
     },
 ];
 
+/// The cells a face of a given length is divided into.
+///
+/// A face of six blocks is six cells of one block, and a face of two
+/// and a half is two cells of one block and one of a half. Each cell
+/// is given as `(low, high, span)`: where it starts and ends in the
+/// face's own coordinates, and how much of the tile it shows.
+///
+/// The span is the cell's own length, so a cell that is a whole block
+/// shows the whole tile and a cell that is smaller shows the part of
+/// the tile that fits, at the tile's own scale.
+fn cells(extent: f32) -> Vec<(f32, f32, f32)> {
+    let count = (extent.ceil() as usize).max(1);
+    let whole = count - 1;
+    let last = extent - whole as f32;
+    let mut out = Vec::with_capacity(count);
+    let mut at = -extent / 2.0;
+    for index in 0..count {
+        let width = if index < whole { 1.0 } else { last };
+        let high = at + width;
+        out.push((at, high, width));
+        at = high;
+    }
+    out
+}
+
 /// The mesher.
 pub struct Mesher<'a> {
     pub blocks: &'a dyn BlockSource,
     pub tiles: &'a dyn TileResolver,
     pub sun: Sun,
+    /// The detail boxes of the chunk being meshed.
+    ///
+    /// These are the chunk's **second channel**: the boxes that are not
+    /// voxels. They are meshed into the same mesh as the blocks, so the
+    /// renderer does not know or care which is which.
+    pub boxes: &'a [DetailBox],
 }
 
 impl<'a> Mesher<'a> {
-    pub fn new(blocks: &'a dyn BlockSource, tiles: &'a dyn TileResolver, sun: Sun) -> Self {
-        Self { blocks, tiles, sun }
+    pub fn new(blocks: &'a dyn BlockSource, tiles: &'a dyn TileResolver, sun: Sun) -> Mesher<'a> {
+        Mesher {
+            blocks,
+            tiles,
+            sun,
+            boxes: &[],
+        }
+    }
+
+    /// Mesh this chunk's detail boxes as well as its blocks.
+    pub fn with_boxes(mut self, boxes: &'a [DetailBox]) -> Mesher<'a> {
+        self.boxes = boxes;
+        self
     }
 
     /// Mesh a chunk.
@@ -249,7 +291,137 @@ impl<'a> Mesher<'a> {
             }
         }
 
+        // The chunk's second channel: the boxes that are not voxels.
+        for box_ in self.boxes {
+            mesh.quads.extend(self.detail_quads(box_));
+        }
+
         mesh
+    }
+
+    /// Build the faces of one detail box.
+    ///
+    /// A box's face is divided into cells of at most one block, and
+    /// each cell shows the material's tile. A cell that is a whole
+    /// block shows the whole tile; a cell that is smaller shows the
+    /// part of the tile that fits, at its own scale — so the edge of a
+    /// board a fifth of a block thick shows a fifth of the tile's
+    /// height, which is what the edge of a board looks like.
+    ///
+    /// A detail box has **no ambient occlusion**: it is not made of
+    /// cells in a grid, so there are no corners to darken. It does take
+    /// the world's shadows, because the sun reaching it is the same
+    /// question for a box as for a block.
+    fn detail_quads(&self, box_: &DetailBox) -> Vec<Quad> {
+        let mut out = Vec::new();
+        let tile = match self.tiles.tile_for(
+            box_.material,
+            box_.centre[0].round() as i32,
+            box_.centre[1].round() as i32,
+            box_.centre[2].round() as i32,
+        ) {
+            Some(tile) => tile,
+            None => return out,
+        };
+        let half = box_.half();
+        let (sin, cos) = box_.yaw.to_radians().sin_cos();
+
+        for face in FACES.iter() {
+            let (a, b) = face.uv_axes;
+            let extent_a = box_.size[a];
+            let extent_b = box_.size[b];
+            if extent_a <= 0.0 || extent_b <= 0.0 {
+                continue; // a face with no area is not a face
+            }
+
+            // The face's normal, turned with the box.
+            let normal = [
+                face.normal[0] as f32 * cos - face.normal[2] as f32 * sin,
+                face.normal[1] as f32,
+                face.normal[0] as f32 * sin + face.normal[2] as f32 * cos,
+            ];
+            let toward_sun = normal[0] * self.sun.direction[0]
+                + normal[1] * self.sun.direction[1]
+                + normal[2] * self.sun.direction[2];
+            let in_sun = toward_sun > 0.0;
+
+            // The world's six shades are by hand, so a box that is
+            // turned still needs one: it takes the shade of the
+            // direction it now faces most nearly.
+            let mut shade = face.shade;
+            let mut best = -1.0;
+            for other in FACES.iter() {
+                let n = [
+                    other.normal[0] as f32,
+                    other.normal[1] as f32,
+                    other.normal[2] as f32,
+                ];
+                let dot = normal[0] * n[0] + normal[1] * n[1] + normal[2] * n[2];
+                if dot > best {
+                    best = dot;
+                    shade = other.shade;
+                }
+            }
+
+            for cell_a in cells(extent_a).into_iter() {
+                for cell_b in cells(extent_b).into_iter() {
+                    let mut vertices = [Vertex {
+                        position: [0.0; 3],
+                        uv: [0.0; 2],
+                        light: 0.0,
+                        shade: 0.0,
+                    }; 4];
+
+                    for (index, corner) in face.corners.iter().enumerate() {
+                        // The corner's place in the box's own frame.
+                        let mut local = [0.0; 3];
+                        for axis in 0..3 {
+                            local[axis] = if corner[axis] == 1 {
+                                half[axis]
+                            } else {
+                                -half[axis]
+                            };
+                        }
+                        // The cell this corner sits in, along each of
+                        // the two texture axes.
+                        let u = if corner[a] == 1 { cell_a.1 } else { cell_a.0 };
+                        let v = if corner[b] == 1 { cell_b.1 } else { cell_b.0 };
+                        local[a] = u;
+                        local[b] = v;
+
+                        let position = box_.to_world(local);
+                        // The shadow is cast per corner, not per face,
+                        // for the same reason the blocks' is: the sun's
+                        // edge falls across a face, and a face that is
+                        // wholly lit or wholly shadowed turns a
+                        // staircase into a checkerboard.
+                        let shadow = self.sun_shadow([
+                            position[0] + normal[0] * 0.01,
+                            position[1] + normal[1] * 0.01,
+                            position[2] + normal[2] * 0.01,
+                        ]);
+
+                        vertices[index] = Vertex {
+                            position,
+                            // The tile's own size, in blocks. A cell
+                            // that is a whole block shows the whole
+                            // tile; a smaller cell shows the part of it
+                            // that fits.
+                            uv: [
+                                if corner[a] == 1 { cell_a.2 } else { 0.0 },
+                                if corner[b] == 1 { cell_b.2 } else { 0.0 },
+                            ],
+                            light: shade * if shadow { SHADOW_DIM } else { 1.0 },
+                            shade: if in_sun { 0.0 } else { 1.0 },
+                        };
+                    }
+
+                    out.push(Quad { vertices, tile });
+                }
+            }
+        }
+
+        out
     }
 
     /// Build one face.
@@ -392,7 +564,7 @@ impl<'a> Mesher<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use western_core::BlockId;
+    use western_core::{BlockId, DetailBox};
     use western_world::chunk::{CHUNK_HEIGHT, CHUNK_SIZE, Chunk, ChunkPos};
 
     /// A resolver that gives every block the same tile.
@@ -434,6 +606,110 @@ mod tests {
         let mesher = Mesher::new(&source, &OneTile, Sun::default());
         let mesh = mesher.mesh((0, 0), CHUNK_SIZE as i32, CHUNK_HEIGHT as i32);
         assert_eq!(mesh.quads.len(), 6);
+    }
+
+    /// A mesh of one detail box, on an empty chunk.
+    fn mesh_of(boxes: &[DetailBox]) -> Mesh {
+        let chunk = Chunk::new(ChunkPos::new(0, 0), BlockId::from_raw(0));
+        let source = SingleChunk::new(&chunk);
+        let mesher = Mesher::new(&source, &OneTile, Sun::default()).with_boxes(boxes);
+        mesher.mesh((0, 0), CHUNK_SIZE as i32, CHUNK_HEIGHT as i32)
+    }
+
+    /// A box of the given size, in the middle of the chunk.
+    fn box_of(size: [f32; 3]) -> DetailBox {
+        DetailBox {
+            centre: [8.0, 8.0, 8.0],
+            size,
+            yaw: 0.0,
+            material: BlockId::from_raw(3),
+        }
+    }
+
+    #[test]
+    fn a_detail_box_shows_its_own_faces() {
+        let mesh = mesh_of(&[box_of([1.0, 1.0, 1.0])]);
+        assert_eq!(mesh.quads.len(), 6);
+    }
+
+    #[test]
+    fn a_face_is_divided_into_cells_of_at_most_one_block() {
+        // Three blocks across, one deep: the top face is three cells,
+        // each showing the whole tile, so the material repeats once a
+        // block rather than being stretched down the face.
+        let mesh = mesh_of(&[box_of([3.0, 1.0, 1.0])]);
+        let tops: Vec<&Quad> = mesh
+            .quads
+            .iter()
+            .filter(|q| q.vertices.iter().all(|v| v.position[1] == 8.5))
+            .collect();
+        assert_eq!(tops.len(), 3);
+        for top in tops {
+            let us: Vec<f32> = top.vertices.iter().map(|v| v.uv[0]).collect();
+            let vs: Vec<f32> = top.vertices.iter().map(|v| v.uv[1]).collect();
+            assert_eq!(us.iter().cloned().fold(0.0f32, f32::max), 1.0);
+            assert_eq!(vs.iter().cloned().fold(0.0f32, f32::max), 1.0);
+        }
+    }
+
+    #[test]
+    fn a_thin_piece_shows_a_slice_of_the_tile() {
+        // A board a fifth of a block thick: its edge shows a fifth of
+        // the tile's height, at the tile's own scale.
+        let mesh = mesh_of(&[box_of([1.0, 0.2, 1.0])]);
+        // A side face: one that runs from the bottom of the board to
+        // the top of it.
+        let side = mesh
+            .quads
+            .iter()
+            .find(|q| {
+                let ys: Vec<f32> = q.vertices.iter().map(|v| v.position[1]).collect();
+                ys.iter().cloned().fold(f32::MAX, f32::min) < 8.0
+                    && ys.iter().cloned().fold(f32::MIN, f32::max) > 8.0
+            })
+            .expect("a side face");
+        let vs: Vec<f32> = side.vertices.iter().map(|v| v.uv[1]).collect();
+        assert!(
+            vs.iter().all(|v| *v <= 0.2001),
+            "the edge shows more of the tile than its thickness: {vs:?}"
+        );
+        assert!(
+            vs.iter().any(|v| *v > 0.19),
+            "the edge shows nothing: {vs:?}"
+        );
+    }
+
+    #[test]
+    fn a_turned_box_is_turned_on_the_ground() {
+        // Two blocks long along x, turned a quarter: the long axis now
+        // runs along z.
+        let mut turned = box_of([2.0, 1.0, 1.0]);
+        turned.yaw = 90.0;
+        let mesh = mesh_of(&[turned]);
+        let xs: Vec<f32> = mesh
+            .quads
+            .iter()
+            .flat_map(|q| q.vertices.iter())
+            .map(|v| v.position[0])
+            .collect();
+        let zs: Vec<f32> = mesh
+            .quads
+            .iter()
+            .flat_map(|q| q.vertices.iter())
+            .map(|v| v.position[2])
+            .collect();
+        let x_span = xs.iter().cloned().fold(f32::MAX, f32::min)
+            ..xs.iter().cloned().fold(f32::MIN, f32::max);
+        let z_span = zs.iter().cloned().fold(f32::MAX, f32::min)
+            ..zs.iter().cloned().fold(f32::MIN, f32::max);
+        assert!(
+            z_span.end - z_span.start > 1.9,
+            "the box did not turn: {z_span:?}"
+        );
+        assert!(
+            x_span.end - x_span.start < 1.1,
+            "the box did not turn: {x_span:?}"
+        );
     }
 
     #[test]

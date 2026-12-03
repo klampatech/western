@@ -17,4 +17,4 @@ pub use atlas::{AtlasManifest, MaterialEntry};
 pub use block::{Block, BlockId, BlockRegistry, RegistryError};
 pub use item::{Item, ItemId, ItemRegistry};
 pub use player::{JoinReply, JoinRequest, PlayerInput, PlayerRoster, PlayerState, RemotePlayer};
-pub use protocol::{BlockEntry, BlockTable, ChunkWire};
+pub use protocol::{BlockEntry, BlockTable, ChunkWire, DetailBox};

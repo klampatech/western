@@ -38,6 +38,15 @@ pub const RECONCILE: &str = "reconcile";
 /// The key that stops the client drawing the other players, value `0`.
 pub const OTHERS: &str = "others";
 
+/// The key that stops the client **editing** the world, value `0`.
+///
+/// A click on the canvas is an edit — the left button breaks the block
+/// you are looking at — and a photograph of the world clicks the canvas
+/// to take the mouse. So a capture was chewing holes in the world it
+/// was photographing, and the world is the thing being measured. With
+/// this switch off, a capture cannot change what it is measuring.
+pub const EDIT: &str = "edit";
+
 /// The value that turns a switch off.
 pub const OFF: &str = "0";
 
@@ -113,14 +122,15 @@ mod tests {
     }
 
     #[test]
-    fn the_three_switches_do_not_collide() {
+    fn the_switches_do_not_collide() {
         // Every switch in the family has to be independent: turning one
         // off must not turn another on, and the whole family has to be
         // expressible in one URL.
-        let all = format!("?{DESYNC}=3&{RECONCILE}=0&{OTHERS}=0");
+        let all = format!("?{DESYNC}=3&{RECONCILE}=0&{OTHERS}=0&{EDIT}=0");
         assert_eq!(number_in(&all, DESYNC), Some(3.0));
         assert!(is_in(&all, RECONCILE, OFF));
         assert!(is_in(&all, OTHERS, OFF));
+        assert!(is_in(&all, EDIT, OFF));
         assert!(!is_in(&all, DESYNC, OFF));
     }
 }

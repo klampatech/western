@@ -255,6 +255,34 @@ pub struct Building {
     pub name: &'static str,
     /// Its pieces.
     pub pieces: fn() -> Vec<Piece>,
+    /// Where the shopfront wall stands, in the building's own frame:
+    /// the local z of its outer face.
+    ///
+    /// The boardwalk is built against this, and every building on a
+    /// side of the street is placed so that this face lands on the
+    /// side's front line. One number decides where the wall is and
+    /// where the walk's edge is, so a shopfront and the walk it
+    /// stands on cannot drift apart.
+    ///
+    /// `None` for a building that does not front the street.
+    pub front: Option<f32>,
+    /// Where the door is, in the building's own frame: the local x of
+    /// its centre.
+    ///
+    /// The step down from the walk is built at the door, so the one
+    /// pale slab on the boardwalk belongs to the door it serves.
+    pub door: Option<f32>,
+    /// The height the porch springs from, on this building's own
+    /// wall.
+    ///
+    /// Each building's porch is its own, because each facade is its
+    /// own height and carries its own things on it — a sign band, a
+    /// window frame, a parapet. One porch roof down the whole street
+    /// would have to clear the tallest of all of them and so hang
+    /// over the short ones, which is how a porch ends up floating.
+    ///
+    /// `None` for a building with no porch.
+    pub eaves: Option<f32>,
 }
 
 /// A building put somewhere.
@@ -694,9 +722,13 @@ fn blacksmith() -> Vec<Piece> {
         "charcoal_timber",
     ));
     pieces.push(between([0.7, 0.8, -1.7], [1.4, 1.05, -1.1], "rusted_metal"));
-    // The horseshoes on the wall.
-    for z in [-0.4, 0.0, 0.4] {
-        pieces.push(between([1.5, 2.0, z], [1.6, 2.4, z + 0.2], "rusted_metal"));
+    // The horseshoes on the back wall.
+    //
+    // They used to hang at x 1.5, out in the middle of the bay with
+    // nothing behind them, so from the street they were three slabs
+    // of iron floating in the doorway. They hang on the wall now.
+    for x in [-1.8, -1.4, -1.0] {
+        pieces.push(between([x, 2.0, 2.2], [x + 0.1, 2.4, 2.3], "rusted_metal"));
     }
     // The sign: a horseshoe on a board.
     pieces.push(worn(
@@ -735,7 +767,7 @@ fn church() -> Vec<Piece> {
     ];
     // The front, with a door and two tall windows.
     let door = [-0.7, 0.3, 0.7, 2.7];
-    let windows = [[-2.2, 1.6, -1.2, 3.4], [1.2, 1.6, 2.2, 3.4]];
+    let windows = [[-2.2, 1.6, -1.2, 3.1], [1.2, 1.6, 2.2, 3.1]];
     let mut holes = vec![door];
     holes.extend_from_slice(&windows);
     pieces.extend(panel_with_holes(
@@ -773,35 +805,43 @@ fn church() -> Vec<Piece> {
         ));
     }
     // The steeple, and the cross on top of it.
+    //
+    // It used to stand at z -4.6..-3.0, which is six tenths of a block
+    // **past** the front wall at z -4.0. From the street that pushed
+    // the whole tower towards the viewer, off the peak of the gable
+    // and into the air in front of the church — which is what made it
+    // read as off centre and odd. It now stands flush with the
+    // facade, on the gable's top step, and every part of it is over
+    // roof.
     pieces.push(between(
-        [-1.1, 6.4, -4.6],
-        [1.1, 8.0, -3.0],
+        [-1.1, 6.4, -4.0],
+        [1.1, 8.0, -2.4],
         "bleached_board",
     ));
     pieces.push(between(
-        [-1.3, 8.0, -4.7],
-        [1.3, 8.3, -2.9],
+        [-1.3, 8.0, -4.1],
+        [1.3, 8.3, -2.3],
         "bleached_board",
     ));
     pieces.push(between(
-        [-0.7, 8.3, -4.3],
-        [0.7, 9.4, -3.3],
+        [-0.7, 8.3, -3.7],
+        [0.7, 9.4, -2.7],
         "bleached_board",
     ));
     pieces.push(between(
-        [-0.1, 9.4, -3.9],
-        [0.1, 10.5, -3.7],
+        [-0.1, 9.4, -3.3],
+        [0.1, 10.5, -3.1],
         "charcoal_timber",
     ));
     pieces.push(between(
-        [-0.5, 10.1, -3.9],
-        [0.5, 10.2, -3.7],
+        [-0.5, 10.1, -3.3],
+        [0.5, 10.2, -3.1],
         "charcoal_timber",
     ));
     // A bell in the belfry.
     pieces.push(between(
-        [-0.45, 7.2, -4.35],
-        [0.45, 7.9, -3.55],
+        [-0.45, 7.2, -3.75],
+        [0.45, 7.9, -2.95],
         "rusted_metal",
     ));
     pieces
@@ -1069,51 +1109,91 @@ fn well() -> Vec<Piece> {
 pub const SALOON: Building = Building {
     name: "the saloon",
     pieces: saloon,
+
+    front: Some(-3.0),
+    door: Some(0.0),
+    eaves: Some(3.34),
 };
 /// The stable.
 pub const STABLE: Building = Building {
     name: "the stable",
     pieces: stable,
+
+    front: Some(-2.0),
+    door: None,
+    eaves: Some(3.00),
 };
 /// The general store.
 pub const GENERAL_STORE: Building = Building {
     name: "the general store",
     pieces: general_store,
+
+    front: Some(-3.0),
+    door: Some(0.0),
+    eaves: Some(3.06),
 };
 /// The sheriff's office.
 pub const SHERIFF: Building = Building {
     name: "the sheriff's office",
     pieces: sheriff,
+
+    front: Some(-2.0),
+    door: Some(0.0),
+    eaves: Some(3.38),
 };
 /// The assay office.
 pub const ASSAY_OFFICE: Building = Building {
     name: "the assay office",
     pieces: assay_office,
+
+    front: Some(-2.0),
+    door: Some(-1.15),
+    eaves: Some(3.53),
 };
 /// The blacksmith.
 pub const BLACKSMITH: Building = Building {
     name: "the blacksmith",
     pieces: blacksmith,
+
+    front: Some(-2.5),
+    door: Some(-0.9),
+    eaves: Some(3.68),
 };
 /// The church.
 pub const CHURCH: Building = Building {
     name: "the church",
     pieces: church,
+
+    front: Some(-4.0),
+    door: Some(0.0),
+    eaves: Some(3.42),
 };
 /// The windmill.
 pub const WINDMILL: Building = Building {
     name: "the windmill",
     pieces: windmill,
+
+    front: None,
+    door: None,
+    eaves: None,
 };
 /// The water tower.
 pub const WATER_TOWER: Building = Building {
     name: "the water tower",
     pieces: water_tower,
+
+    front: None,
+    door: None,
+    eaves: None,
 };
 /// The well.
 pub const WELL: Building = Building {
     name: "the well",
     pieces: well,
+
+    front: None,
+    door: None,
+    eaves: None,
 };
 
 /// Where the town stands.
@@ -1152,24 +1232,24 @@ pub fn placements() -> Vec<Placement> {
         },
         Placement {
             building: &STABLE,
-            at: [48.5, -3.0],
+            at: [48.0, -3.0],
             yaw: -90.0,
         },
         // The west side, facing east, into the shade: the offices and
         // the forge, which do not need to be read.
         Placement {
             building: &BLACKSMITH,
-            at: [34.4, -17.0],
+            at: [35.9, -17.0],
             yaw: 90.0,
         },
         Placement {
             building: &ASSAY_OFFICE,
-            at: [34.4, -10.0],
+            at: [36.4, -10.0],
             yaw: 90.0,
         },
         Placement {
             building: &SHERIFF,
-            at: [34.4, -3.0],
+            at: [36.4, -3.0],
             yaw: 90.0,
         },
         // The church at the north end of the west side, with its
@@ -1199,9 +1279,12 @@ pub fn placements() -> Vec<Placement> {
             yaw: 0.0,
         },
         // The well is at the south end, on the east kerb.
+        //
+        // It stands half a block east of where it used to, so that its
+        // stone curb sits on the walk and not over the road.
         Placement {
             building: &WELL,
-            at: [44.8, 1.6],
+            at: [45.0, 1.6],
             yaw: 0.0,
         },
     ]
@@ -1211,119 +1294,250 @@ pub fn placements() -> Vec<Placement> {
 ///
 /// These are the pieces of the town that are not buildings, so they
 /// are written out rather than put in a building's frame.
+/// Where the walk stands, and how it is built.
+///
+/// The walk's top is a third of a block above the ground, and the
+/// shop floors are half that, so a doorway is reached by a step down.
+const WALK: f32 = 0.3;
+/// The top of the step down to a shop floor.
+const STEP: f32 = 0.15;
+/// How far north and south the walk runs.
+const WALK_FROM: f32 = -27.0;
+const WALK_TO: f32 = 3.0;
+
+/// The front line of each side of the street: where the west shopfronts
+/// stand, and where the east ones do.
+///
+/// A building says where its own front face is — the `front` on its
+/// `Building` — and this is where that face lands in the world. Both
+/// sides have to agree, or the town is a row of buildings that do not
+/// line up with each other, so one that drifts is a hard error rather
+/// than a slightly wrong town.
+fn front_lines() -> (f32, f32) {
+    let mut west: Option<f32> = None;
+    let mut east: Option<f32> = None;
+    for placement in placements() {
+        let Some(front) = placement.building.front else {
+            continue;
+        };
+        let x = placement.at[0] - front * placement.yaw.to_radians().sin();
+        let slot = if placement.yaw > 0.0 {
+            &mut west
+        } else {
+            &mut east
+        };
+        match slot {
+            Some(existing) => assert!(
+                (*existing - x).abs() < 0.01,
+                "{} does not stand on the front line: {} and {} differ",
+                placement.building.name,
+                existing,
+                x
+            ),
+            None => *slot = Some(x),
+        }
+    }
+    (
+        west.expect("the west side has no shopfronts"),
+        east.expect("the east side has no shopfronts"),
+    )
+}
+
+/// A building's frontage on the street: the world x of its front face,
+/// and the z it spans.
+///
+/// The width comes from the building's own pieces, so a porch is as
+/// wide as the shop it belongs to and not as wide as the street.
+fn frontage(placement: &Placement) -> Option<(f32, f32, f32)> {
+    let front = placement.building.front?;
+    let (sin, _cos) = placement.yaw.to_radians().sin_cos();
+    let x = placement.at[0] - front * sin;
+    let mut low = f32::MAX;
+    let mut high = f32::MIN;
+    for piece in (placement.building.pieces)() {
+        for corner in [
+            piece.at[0] - piece.size[0] / 2.0,
+            piece.at[0] + piece.size[0] / 2.0,
+        ] {
+            let z = placement.at[1] + corner * sin;
+            low = low.min(z);
+            high = high.max(z);
+        }
+    }
+    Some((x, low, high))
+}
+
+/// The doors down one side of the street, as their z in the world.
+fn doors_on(west: bool) -> Vec<f32> {
+    let mut doors = Vec::new();
+    for placement in placements() {
+        let (Some(_front), Some(door)) = (placement.building.front, placement.building.door) else {
+            continue;
+        };
+        if (placement.yaw > 0.0) != west {
+            continue;
+        }
+        doors.push(placement.at[1] + door * placement.yaw.to_radians().sin());
+    }
+    doors.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    doors
+}
+
 fn furniture() -> Vec<Piece> {
+    let (front_west, front_east) = front_lines();
+    // The road's two edges.
+    let (kerb_west, kerb_east) = (TOWN_ORIGIN[0] - 2.5, TOWN_ORIGIN[0] + 1.0);
+
     let mut pieces = vec![
         // The road itself: three and a half wide, the length of the
         // town, laid on the ground so its surface stands a tenth of a
         // block proud. It is **sand**, not dirt: a western main street
         // is pale dust between red ground, and a red road in a red
         // country reads as one thing.
-        between(
-            [TOWN_ORIGIN[0] - 2.5, -0.2, -27.0],
-            [TOWN_ORIGIN[0] + 1.0, 0.1, 6.0],
-            "sand",
-        ),
+        between([kerb_west, -0.2, -27.0], [kerb_east, 0.1, 6.0], "sand"),
         // And it thins out past the south end, so the town is arrived
         // at rather than bounded. A street that stops dead at a wall
         // of gable ends is a street that ends.
         between(
-            [TOWN_ORIGIN[0] - 1.7, -0.2, 6.0],
-            [TOWN_ORIGIN[0] + 0.2, 0.1, 10.5],
+            [kerb_west + 0.8, -0.2, 6.0],
+            [kerb_east - 0.8, 0.1, 10.5],
             "sand",
         ),
         // The town's sign, across the road at the south end: two posts
         // and a board over them, so a player walking up the street
         // reads the town before they are in it.
         between(
-            [TOWN_ORIGIN[0] - 2.7, 0.0, 3.3],
-            [TOWN_ORIGIN[0] - 2.5, 2.6, 3.5],
+            [kerb_west - 0.3, 0.0, 3.3],
+            [kerb_west - 0.1, 2.6, 3.5],
             "charcoal_timber",
         ),
         between(
-            [TOWN_ORIGIN[0] + 0.9, 0.0, 3.3],
-            [TOWN_ORIGIN[0] + 1.1, 2.6, 3.5],
+            [kerb_east + 0.1, 0.0, 3.3],
+            [kerb_east + 0.3, 2.6, 3.5],
             "charcoal_timber",
         ),
         between(
-            [TOWN_ORIGIN[0] - 2.9, 2.1, 3.2],
-            [TOWN_ORIGIN[0] + 1.3, 2.9, 3.5],
+            [kerb_west - 0.4, 2.1, 3.2],
+            [kerb_east + 0.4, 2.9, 3.5],
             "ochre_paint",
         ),
     ];
 
     // The boardwalks: a plank walkway down each side, raised off the
-    // dirt, on posts, with a rail and steps down to the street, and a
-    // porch roof leaning over it from the shopfronts.
+    // dirt, with a rail on the kerb and a porch roof leaning over it
+    // from the shopfronts.
     //
     // This is the thing the first pass was missing. A western street
     // is not a row of buildings beside a strip of dirt; it is a row of
     // false fronts over a **boardwalk**.
     //
-    // Each walk is given by the edge of the road and the edge of the
-    // shopfronts, and by which way it runs, so every piece is written
-    // the right way round.
-    for (road, building, side) in [
-        (TOWN_ORIGIN[0] + 1.0, TOWN_ORIGIN[0] + 3.0, 1.0f32),
-        (TOWN_ORIGIN[0] - 2.5, TOWN_ORIGIN[0] - 5.6, -1.0f32),
+    // Each side is given by its kerb (where the road ends), its front
+    // line (where the shopfronts stand) and which way is out from it.
+    // The front line comes from the buildings themselves, so the walk
+    // and the shopfronts meet exactly, and the porch leans out of the
+    // wall rather than out of thin air beside it.
+    for (kerb, front, outward, west) in [
+        (kerb_west, front_west, 1.0f32, true),
+        (kerb_east, front_east, -1.0f32, false),
     ] {
-        let (deck_low, deck_high) = (road.min(building), road.max(building));
-        // The deck.
-        pieces.push(between(
-            [deck_low, 0.0, -27.0],
-            [deck_high, 0.3, 1.0],
-            "weathered_plank",
-        ));
+        let (walk_low, walk_high) = (kerb.min(front), kerb.max(front));
+        // Where the step down to a door ends and the walk carries on.
+        let step_edge = front + outward * 0.9;
+
+        // The deck, in planks, broken around the doorways: a stone
+        // step in front of every door, and planks everywhere else.
+        // The step is a step **down** from the walk to the shop floor,
+        // because the walk stands a third of a block proud and the
+        // floors do not. So the one pale slab on the boardwalk belongs
+        // to the door it serves.
+        let mut z = WALK_FROM;
+        for door in doors_on(west) {
+            let (gap_low, gap_high) = (door - 0.65, door + 0.65);
+            if gap_low > z {
+                pieces.push(between(
+                    [walk_low, 0.0, z],
+                    [walk_high, WALK, gap_low],
+                    "weathered_plank",
+                ));
+            }
+            pieces.push(between(
+                [step_edge.min(front), 0.0, gap_low],
+                [step_edge.max(front), STEP, gap_high],
+                "cracked_stone",
+            ));
+            pieces.push(between(
+                [step_edge.min(kerb), 0.0, gap_low],
+                [step_edge.max(kerb), WALK, gap_high],
+                "weathered_plank",
+            ));
+            z = gap_high;
+        }
+        if z < WALK_TO {
+            pieces.push(between(
+                [walk_low, 0.0, z],
+                [walk_high, WALK, WALK_TO],
+                "weathered_plank",
+            ));
+        }
 
         // The posts, every two blocks, and the rail between them.
-        let rail_low = (road + side * 0.16).min(road + side * 0.38);
-        let rail_high = (road + side * 0.16).max(road + side * 0.38);
-        let mut z = -26.5;
-        while z < 1.0 {
+        let rail_low = (kerb - outward * 0.16).min(kerb - outward * 0.38);
+        let rail_high = (kerb - outward * 0.16).max(kerb - outward * 0.38);
+        let mut z = WALK_FROM + 0.5;
+        while z < WALK_TO {
             pieces.push(between(
-                [rail_low, 0.3, z - 0.11],
+                [rail_low, WALK, z - 0.11],
                 [rail_high, 1.25, z + 0.11],
                 "charcoal_timber",
             ));
             z += 2.0;
         }
         pieces.push(between(
-            [rail_low, 1.05, -26.5],
-            [rail_high, 1.18, 0.5],
+            [rail_low, 1.05, WALK_FROM + 0.5],
+            [rail_high, 1.18, WALK_TO - 0.5],
             "charcoal_timber",
         ));
+    }
 
-        // The steps down to the street, every eight blocks.
-        let (step_low, step_high) = if side > 0.0 {
-            (road - 0.7, road + 0.16)
-        } else {
-            (road - 0.16, road + 0.7)
+    // The porches: a roof over each shopfront, leaning out of the
+    // wall and over the walk, stepped down because a box can only be
+    // turned about the vertical and a slope has to be built out of
+    // steps.
+    //
+    // Each porch is its own building's porch, at its own height, over
+    // its own frontage. Its inner edge is the front line, so it starts
+    // **in the wall** — that is the whole difference between a porch
+    // and a roof that happens to be near a building.
+    for placement in placements() {
+        let Some(eaves) = placement.building.eaves else {
+            continue;
         };
-        for step_z in [-24.0, -16.0, -8.0, 0.0] {
+        let Some((front_x, z_low, z_high)) = frontage(&placement) else {
+            continue;
+        };
+        // Which way is out from this shopfront: towards the road.
+        let outward = if placement.yaw > 0.0 { 1.0 } else { -1.0 };
+        let mut x = front_x;
+        for step in 0..3 {
+            let next = x + outward * 0.4;
+            let y = eaves - 0.16 - step as f32 * 0.16;
             pieces.push(between(
-                [step_low, 0.0, step_z - 0.5],
-                [step_high, 0.15, step_z + 0.5],
-                "cracked_stone",
-            ));
-            pieces.push(between(
-                [step_low, 0.15, step_z - 0.5],
-                [step_high, 0.3, step_z + 0.5],
-                "cracked_stone",
-            ));
-        }
-
-        // The porch roof: boards leaning from the shopfront out over
-        // the walk, stepped down because a box can only be turned about
-        // the vertical and a slope has to be built out of steps.
-        let mut x = building;
-        for step in 0..4 {
-            let next = x - side * 0.45;
-            let y = 3.55 - step as f32 * 0.22;
-            pieces.push(between(
-                [next.min(x), y, -27.0],
-                [next.max(x), y + 0.16, 1.0],
+                [x.min(next), y, z_low],
+                [x.max(next), y + 0.16, z_high],
                 "bleached_board",
             ));
             x = next;
+        }
+        // The posts that carry it, one at each end of the porch.
+        // Without them the porch is a roof hanging in the air, which
+        // is exactly what it looked like.
+        let post_x = front_x + outward * 1.0;
+        for z in [z_low + 0.3, z_high - 0.3] {
+            pieces.push(between(
+                [post_x - 0.08, WALK, z - 0.08],
+                [post_x + 0.08, eaves - 0.48, z + 0.08],
+                "charcoal_timber",
+            ));
         }
     }
 
@@ -1377,10 +1591,10 @@ fn furniture() -> Vec<Piece> {
         }
     }
 
-    // The hitching rails: two posts and a rail, on the east kerb.
-    for z in [-19.0, -11.0, -3.0] {
-        let x = TOWN_ORIGIN[0] + 1.4;
-        for dx in [-0.7, 0.7] {
+    // The hitching rails: two posts and a rail, on the east walk.
+    for z in [-20.0, -14.0, -8.0, -2.0] {
+        let x = TOWN_ORIGIN[0] + 1.95;
+        for dx in [-0.45, 0.45] {
             pieces.push(between(
                 [x + dx - 0.09, 0.0, z - 0.09],
                 [x + dx + 0.09, 1.5, z + 0.09],
@@ -1388,17 +1602,17 @@ fn furniture() -> Vec<Piece> {
             ));
         }
         pieces.push(between(
-            [x - 0.8, 1.25, z - 0.06],
-            [x + 0.8, 1.4, z + 0.06],
+            [x - 0.55, 1.25, z - 0.06],
+            [x + 0.55, 1.4, z + 0.06],
             "charcoal_timber",
         ));
     }
 
-    // The lamps: on the kerb, every six blocks, tall enough to clear
-    // the porch roofs. A street with no lamps is a street with no
-    // night.
+    // The lamps: on the east kerb, every six blocks, tall enough to
+    // clear the porch roofs. A street with no lamps is a street with
+    // no night.
     for z in [-23.0, -17.0, -11.0, -5.0, 1.0] {
-        let x = TOWN_ORIGIN[0] + 0.7;
+        let x = TOWN_ORIGIN[0] + 1.6;
         pieces.push(between(
             [x - 0.06, 0.0, z - 0.06],
             [x + 0.06, 3.5, z + 0.06],
@@ -1422,70 +1636,91 @@ fn furniture() -> Vec<Piece> {
     }
 
     // The props: the barrels and crates and firewood that a town
-    // accumulates on its boardwalk.
-    for (x, z) in [(45.0, -19.0), (45.3, -18.4), (45.6, -18.9)] {
+    // accumulates on its boardwalk. They stand against the shopfronts,
+    // under the porch, where a town would put them — not out in the
+    // middle of the walk, and never out in the road.
+    for (x, z) in [(45.35, -19.4), (45.35, -18.7), (45.35, -19.05)] {
         pieces.push(between(
-            [x, 0.3, z],
-            [x + 0.62, 1.1, z + 0.62],
+            [x, WALK, z],
+            [x + 0.5, WALK + 0.8, z + 0.5],
             "weathered_plank",
         ));
     }
     pieces.push(between(
-        [44.6, 0.3, -15.0],
-        [45.5, 0.85, -14.1],
+        [45.1, WALK, -15.0],
+        [45.9, WALK + 0.55, -14.1],
         "weathered_plank",
     ));
     pieces.push(between(
-        [45.4, 0.3, -15.2],
-        [46.2, 1.1, -14.4],
+        [45.3, WALK, -15.2],
+        [45.9, WALK + 0.8, -14.4],
         "weathered_plank",
     ));
     // The woodpile against the store.
     for row in 0..3 {
-        for log in 0..4 {
+        for log in 0..3 {
             pieces.push(between(
-                [45.6 + log as f32 * 0.3, 0.3 + row as f32 * 0.28, -24.6],
-                [45.85 + log as f32 * 0.3, 0.52 + row as f32 * 0.28, -23.9],
+                [45.2 + log as f32 * 0.25, WALK + row as f32 * 0.28, -24.6],
+                [
+                    45.45 + log as f32 * 0.25,
+                    WALK + 0.22 + row as f32 * 0.28,
+                    -23.9,
+                ],
                 "charcoal_timber",
             ));
         }
     }
     // A trough, and a barrel of water beside it.
     pieces.push(between(
-        [44.3, 0.3, -9.0],
-        [45.2, 0.7, -8.4],
+        [45.0, WALK, -9.6],
+        [45.8, WALK + 0.4, -9.0],
         "weathered_plank",
     ));
     pieces.push(between(
-        [44.5, 0.3, -8.6],
-        [45.0, 1.05, -8.1],
+        [45.2, WALK, -8.8],
+        [45.7, WALK + 0.75, -8.3],
         "weathered_plank",
     ));
-    // The fence round the far end of the street.
-    for z in [-27.0, -26.0, -25.0, -24.0] {
+    // The fence at the north end of the street.
+    //
+    // It used to stand along the west walk, in front of the church,
+    // with its rail overhanging its own posts by a block and a half
+    // at each end — which is how you get a fence that reads as two
+    // fences crossing. It now closes the **road** at the north end,
+    // which is the thing it was for, and its rail ends at its posts.
+    let fence_z = -27.3;
+    for x in [
+        kerb_west,
+        kerb_west + 1.0,
+        kerb_west + 2.0,
+        kerb_east - 1.0,
+        kerb_east,
+    ] {
         pieces.push(between(
-            [39.6, 0.0, z - 0.08],
-            [39.8, 1.4, z + 0.08],
+            [x - 0.09, 0.0, fence_z - 0.09],
+            [x + 0.09, 1.4, fence_z + 0.09],
             "charcoal_timber",
         ));
     }
     pieces.push(between(
-        [39.6, 1.0, -27.0],
-        [39.8, 1.15, -24.0],
+        [kerb_west, 1.0, fence_z - 0.06],
+        [kerb_east, 1.15, fence_z + 0.06],
         "charcoal_timber",
     ));
 
-    // The litter of the street: stones and offcuts of board that have
-    // been trodden into the dirt.
+    // The litter of the street: stones trodden to the kerb, and
+    // offcuts of board stacked against a shopfront. Not dropped in the
+    // middle of the road, where they read as obstacles that nobody put
+    // there.
     for (x, z, size) in [
-        (41.2, -22.0, 0.22),
-        (42.9, -17.4, 0.18),
-        (41.6, -9.2, 0.26),
-        (43.2, -6.0, 0.2),
-        (41.0, -3.4, 0.24),
-        (42.4, -14.6, 0.16),
-        (43.4, -25.2, 0.22),
-        (41.4, -0.6, 0.18),
+        (40.7, -22.0, 0.22),
+        (43.7, -17.4, 0.18),
+        (40.7, -9.2, 0.26),
+        (43.7, -6.0, 0.2),
+        (40.7, -3.4, 0.24),
+        (40.7, -14.6, 0.16),
+        (43.7, -25.2, 0.22),
+        (40.7, -0.6, 0.18),
     ] {
         pieces.push(between(
             [x, 0.1, z],
@@ -1493,10 +1728,10 @@ fn furniture() -> Vec<Piece> {
             "cracked_stone",
         ));
     }
-    for (x, z) in [(41.8, -19.6), (43.6, -11.2), (41.1, -5.6)] {
+    for (x, z) in [(39.0, -9.4), (39.0, -8.9), (39.0, -8.4)] {
         pieces.push(between(
-            [x, 0.1, z],
-            [x + 0.7, 0.16, z + 0.24],
+            [x, WALK, z],
+            [x + 0.7, WALK + 0.06, z + 0.24],
             "weathered_plank",
         ));
     }
@@ -1510,6 +1745,30 @@ fn furniture() -> Vec<Piece> {
 /// them: the y of each one comes from the surface at its own middle,
 /// so the town sits on the country rather than floating over it.
 pub fn build(world: &mut World, manifest: &AtlasManifest) -> Vec<DetailBox> {
+    let seed = world.seed();
+    let mut ground_at = |x: f32, z: f32| {
+        world
+            .surface_height(x.round() as i32, z.round() as i32)
+            .unwrap_or(0.0)
+    };
+    let (buildings, furniture) = town_on(manifest, seed, &mut ground_at);
+    let mut boxes = buildings;
+    boxes.extend(furniture);
+    boxes
+}
+
+/// The town as two sets of boxes: the buildings, and the street
+/// furniture that goes with them.
+///
+/// The ground under each building is asked for by the x and z of the
+/// building's middle. It is a separate function so the town can be
+/// built on a flat floor in a test, and its shape checked without a
+/// world under it.
+fn town_on(
+    manifest: &AtlasManifest,
+    seed: u32,
+    ground_at: &mut dyn FnMut(f32, f32) -> f32,
+) -> (Vec<DetailBox>, Vec<DetailBox>) {
     let id_of = |name: &str| -> BlockId {
         let index = manifest
             .materials
@@ -1523,9 +1782,7 @@ pub fn build(world: &mut World, manifest: &AtlasManifest) -> Vec<DetailBox> {
 
     for placement in placements() {
         let (building, at, yaw) = (placement.building, placement.at, placement.yaw);
-        let ground = world
-            .surface_height(at[0].round() as i32, at[1].round() as i32)
-            .unwrap_or(0.0);
+        let ground = ground_at(at[0], at[1]);
         let (sin, cos) = yaw.to_radians().sin_cos();
 
         // The weather, for this building.
@@ -1534,7 +1791,7 @@ pub fn build(world: &mut World, manifest: &AtlasManifest) -> Vec<DetailBox> {
         // so the same world gives the same weathering every time the
         // server starts — the town is not a different town each
         // morning.
-        let mut rng = Rng::new(wear_seed(world.seed(), building.name));
+        let mut rng = Rng::new(wear_seed(seed, building.name));
 
         for piece in (building.pieces)() {
             // Does the weather get at this piece?
@@ -1574,11 +1831,10 @@ pub fn build(world: &mut World, manifest: &AtlasManifest) -> Vec<DetailBox> {
 
     // The street furniture is written in world coordinates already, so
     // it is only lifted onto the ground.
-    let ground = world
-        .surface_height(TOWN_ORIGIN[0].round() as i32, TOWN_ORIGIN[1].round() as i32)
-        .unwrap_or(0.0);
+    let ground = ground_at(TOWN_ORIGIN[0], TOWN_ORIGIN[1]);
+    let mut street = Vec::new();
     for piece in furniture() {
-        boxes.push(DetailBox {
+        street.push(DetailBox {
             centre: [piece.at[0], ground + piece.at[1], piece.at[2]],
             size: piece.size,
             yaw: piece.yaw,
@@ -1586,7 +1842,7 @@ pub fn build(world: &mut World, manifest: &AtlasManifest) -> Vec<DetailBox> {
         });
     }
 
-    boxes
+    (boxes, street)
 }
 
 /// How likely the weather is to get at a piece.
@@ -1740,6 +1996,314 @@ mod tests {
                 piece.material
             );
         }
+    }
+
+    /// Every material the town uses.
+    const MATERIALS: [&str; 12] = [
+        "adobe_plaster",
+        "adobe_brick",
+        "weathered_plank",
+        "bleached_board",
+        "charcoal_timber",
+        "ochre_paint",
+        "rusted_metal",
+        "straw",
+        "cracked_stone",
+        "window_glass",
+        "red_dirt",
+        "sand",
+    ];
+
+    /// The block a material is drawn from.
+    fn block_of(name: &str) -> BlockId {
+        let index = MATERIALS
+            .iter()
+            .position(|n| *n == name)
+            .unwrap_or_else(|| panic!("the town does not use {name}"));
+        BlockId::from_raw((index + 1) as u16)
+    }
+
+    /// The town's boxes, flat on the ground, in world coordinates.
+    fn flat_town() -> (Vec<DetailBox>, Vec<DetailBox>) {
+        town_on(&manifest(&MATERIALS), 20_261_201, &mut |_, _| 0.0)
+    }
+
+    /// The box that holds a piece, in world coordinates.
+    fn bounds(box_: &DetailBox) -> ([f32; 3], [f32; 3]) {
+        let (sin, cos) = box_.yaw.to_radians().sin_cos();
+        let half_x = (box_.size[0] * cos).abs() / 2.0 + (box_.size[2] * sin).abs() / 2.0;
+        let half_z = (box_.size[0] * sin).abs() / 2.0 + (box_.size[2] * cos).abs() / 2.0;
+        (
+            [
+                box_.centre[0] - half_x,
+                box_.centre[1] - box_.size[1] / 2.0,
+                box_.centre[2] - half_z,
+            ],
+            [
+                box_.centre[0] + half_x,
+                box_.centre[1] + box_.size[1] / 2.0,
+                box_.centre[2] + half_z,
+            ],
+        )
+    }
+
+    /// Do two boxes share any space?
+    fn overlaps(a: &DetailBox, b: &DetailBox) -> bool {
+        let (a_lo, a_hi) = bounds(a);
+        let (b_lo, b_hi) = bounds(b);
+        (0..3).all(|i| a_lo[i] < b_hi[i] && b_lo[i] < a_hi[i])
+    }
+
+    /// Every shopfront stands on its side's front line, and the walk is
+    /// built to that line.
+    ///
+    /// A building that has drifted off the line leaves a gap between
+    /// the shopfront and the boardwalk, or pushes the walk into the
+    /// building. Both look wrong and both are hard to see in a
+    /// screenshot, so they are checked in numbers instead.
+    #[test]
+    fn every_shopfront_stands_on_the_front_line() {
+        let (west, east) = front_lines();
+        assert!(west < east, "the front lines have crossed over");
+        for placement in placements() {
+            let Some(front) = placement.building.front else {
+                continue;
+            };
+            let x = placement.at[0] - front * placement.yaw.to_radians().sin();
+            let line = if placement.yaw > 0.0 { west } else { east };
+            assert!(
+                (x - line).abs() < 0.01,
+                "{} stands at {} and the front line is {}",
+                placement.building.name,
+                x,
+                line
+            );
+        }
+    }
+
+    /// The boardwalk reaches the shopfronts on both sides.
+    #[test]
+    fn the_boardwalk_reaches_every_shopfront() {
+        let (_, street) = flat_town();
+        let (west, east) = front_lines();
+        let (kerb_west, kerb_east) = (TOWN_ORIGIN[0] - 2.5, TOWN_ORIGIN[0] + 1.0);
+        for (line, kerb, west_side) in [(west, kerb_west, true), (east, kerb_east, false)] {
+            // The deck: the plank boxes the length of the walk.
+            let mut reach = (f32::MAX, f32::MIN);
+            for box_ in street
+                .iter()
+                .filter(|b| (b.size[1] - WALK).abs() < 0.01 && b.size[2] > 0.5)
+            {
+                let (lo, hi) = bounds(box_);
+                let on_this_side = if west_side {
+                    hi[0] <= kerb_west + 0.01
+                } else {
+                    lo[0] >= kerb_east - 0.01
+                };
+                if !on_this_side {
+                    continue;
+                }
+                reach.0 = reach.0.min(lo[0]);
+                reach.1 = reach.1.max(hi[0]);
+            }
+            assert!(
+                (reach.0 - line.min(kerb)).abs() < 0.01,
+                "the walk stops at {} and the shopfronts are at {}",
+                reach.0,
+                line
+            );
+            assert!(
+                (reach.1 - line.max(kerb)).abs() < 0.01,
+                "the walk stops at {} and the kerb is at {}",
+                reach.1,
+                kerb
+            );
+        }
+    }
+
+    /// The porch roof starts in the wall and does not cut through the
+    /// building it leans on.
+    #[test]
+    fn the_porch_does_not_cut_through_a_building() {
+        let (buildings, street) = flat_town();
+        // The porch: the boards that run the length of the walk.
+        let porch: Vec<&DetailBox> = street
+            .iter()
+            .filter(|b| {
+                b.material == block_of("bleached_board") && b.size[1] > 0.1 && b.size[1] < 0.2
+            })
+            .collect();
+        assert!(!porch.is_empty(), "the town has no porch");
+        let shopfronts = placements()
+            .iter()
+            .filter(|p| p.building.eaves.is_some())
+            .count();
+        assert_eq!(
+            porch.len(),
+            shopfronts * 3,
+            "every shopfront should have a porch of three boards"
+        );
+        for board in &porch {
+            // And no porch board runs into a building.
+            for building in &buildings {
+                assert!(
+                    !overlaps(board, building),
+                    "the porch cuts into a building: {board:?} {building:?}"
+                );
+            }
+        }
+        // Every porch starts **in the wall** of the shop it belongs to.
+        for placement in placements() {
+            if placement.building.eaves.is_none() {
+                continue;
+            }
+            let (front_x, z_low, z_high) =
+                frontage(&placement).expect("a building with a porch has a frontage");
+            let starts_in_the_wall = porch.iter().any(|b| {
+                let (lo, hi) = bounds(b);
+                (lo[2] - z_low).abs() < 0.01
+                    && (hi[2] - z_high).abs() < 0.01
+                    && ((lo[0] - front_x).abs() < 0.01 || (hi[0] - front_x).abs() < 0.01)
+            });
+            assert!(
+                starts_in_the_wall,
+                "{} has a porch that does not start in its wall",
+                placement.building.name
+            );
+        }
+        // And the front lines are where the buildings say they are.
+        let (west, east) = front_lines();
+        assert!(west < east);
+    }
+
+    /// Nothing stands in the road.
+    ///
+    /// The road is a corridor between the two kerbs, and the only
+    /// things in it are the road itself and the stones trodden to its
+    /// edge. Anything taller than a kerb stone in the middle of the
+    /// street is something nobody put there.
+    #[test]
+    fn nothing_stands_in_the_road() {
+        let (buildings, street) = flat_town();
+        let (kerb_west, kerb_east) = (TOWN_ORIGIN[0] - 2.5, TOWN_ORIGIN[0] + 1.0);
+        for box_ in buildings.iter().chain(street.iter()) {
+            let (lo, hi) = bounds(box_);
+            // The middle of the street, between the kerbs.
+            if hi[0] <= kerb_west + 0.01 || lo[0] >= kerb_east - 0.01 {
+                continue;
+            }
+            if hi[2] <= -26.0 || lo[2] >= 2.0 {
+                continue;
+            }
+            // Something high up — a telegraph wire over the street, a
+            // sign across it — is not in anybody's way. Something
+            // standing on the ground in the middle of the road is.
+            assert!(
+                lo[1] >= 0.7 || hi[1] <= 0.7,
+                "something stands in the road: {box_:?}"
+            );
+        }
+    }
+
+    /// The steeple stands on the peak of the gable, and does not hang
+    /// out in front of it.
+    ///
+    /// It used to stand six tenths of a block past the front wall, so
+    /// from the street the whole tower was pushed towards the viewer
+    /// and off the church — which is what made it read as off centre.
+    #[test]
+    fn the_steeple_stands_on_the_roof() {
+        let pieces = (CHURCH.pieces)();
+        // The top step of the gable: the plate the steeple stands on.
+        let roof = pieces
+            .iter()
+            .find(|p| {
+                p.material == "bleached_board" && p.at[1] > 6.0 && p.at[1] < 6.4 && p.size[2] > 7.0
+            })
+            .expect("the church has a top gable step");
+        // The steeple itself: the tall board box above it.
+        let steeple = pieces
+            .iter()
+            .find(|p| p.material == "bleached_board" && p.at[1] > 7.0 && p.size[1] > 1.0)
+            .expect("the church has a steeple");
+        assert!(
+            steeple.at[2] - steeple.size[2] / 2.0 >= roof.at[2] - roof.size[2] / 2.0 - 0.01,
+            "the steeple hangs out past the front of the roof"
+        );
+        assert!(
+            steeple.at[1] - steeple.size[1] / 2.0 <= roof.at[1] + roof.size[1] / 2.0 + 0.01,
+            "the steeple does not stand on the roof"
+        );
+    }
+
+    /// The horseshoes hang on the blacksmith's wall.
+    ///
+    /// They used to hang out in the middle of the forge bay with
+    /// nothing behind them, so from the street they were three slabs
+    /// of iron floating in the doorway.
+    #[test]
+    fn the_horseshoes_hang_on_the_wall() {
+        let pieces = (BLACKSMITH.pieces)();
+        let shoes: Vec<&Piece> = pieces
+            .iter()
+            .filter(|p| p.material == "rusted_metal" && p.at[1] > 1.9 && p.at[1] < 2.5)
+            .collect();
+        assert_eq!(
+            shoes.len(),
+            3,
+            "the blacksmith should have three horseshoes"
+        );
+        // And they are where a player can see them: in the sight line
+        // of the open bay, and not behind the side wall.
+        assert!(
+            shoes.iter().all(|shoe| shoe.at[0] < 0.0),
+            "the horseshoes are behind the side wall"
+        );
+        for shoe in shoes {
+            assert!(
+                (shoe.at[2] + shoe.size[2] / 2.0 - 2.3).abs() < 0.01,
+                "a horseshoe is not on the wall: {shoe:?}"
+            );
+        }
+    }
+
+    /// The fence closes the road at the north end of the street, and
+    /// does not cross the boardwalk.
+    ///
+    /// It used to stand along the west walk in front of the church,
+    /// with its rail overhanging its own posts, which is how a fence
+    /// ends up reading as two fences crossing.
+    #[test]
+    fn the_fence_closes_the_road() {
+        let (_, street) = flat_town();
+        let (kerb_west, kerb_east) = (TOWN_ORIGIN[0] - 2.5, TOWN_ORIGIN[0] + 1.0);
+        let fence: Vec<&DetailBox> = street.iter().filter(|b| b.centre[2] < -27.0).collect();
+        assert!(
+            !fence.is_empty(),
+            "the street has no fence at the end of it"
+        );
+        for box_ in &fence {
+            let (lo, hi) = bounds(box_);
+            // It is across the road, not along the walk.
+            assert!(
+                hi[2] <= -26.9 && lo[2] >= -27.5,
+                "the fence is not across the road: {box_:?}"
+            );
+            assert!(
+                lo[0] >= kerb_west - 0.2 && hi[0] <= kerb_east + 0.2,
+                "the fence does not span the road: {box_:?}"
+            );
+        }
+        // The rail stops at the posts: it does not run on past them.
+        let rail = fence
+            .iter()
+            .find(|b| b.size[0] > 3.0)
+            .expect("the fence has a rail");
+        let (lo, hi) = bounds(rail);
+        assert!(
+            (lo[0] - kerb_west).abs() < 0.01 && (hi[0] - kerb_east).abs() < 0.01,
+            "the rail runs on past the posts: {rail:?}"
+        );
     }
 
     #[test]

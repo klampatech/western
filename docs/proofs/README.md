@@ -4,6 +4,64 @@ Pictures that are evidence, not decoration. Each one is the **same
 camera** in every arm, so the difference between two of them is the
 thing under test and nothing else.
 
+## The town's parts joined by numbers — D42
+
+Kyle walked the town and sent seven pictures. Every complaint was a
+*relationship between two things*, so every one of them is now a
+number in the town. Each pair below is the **same camera** in both
+arms: the **before** arm is the previous commit's build, the **after**
+arm is this one, and the difference between them is the change and
+nothing else.
+
+### `town-church2-before.png` / `town-church2-after.png` — the steeple
+
+The camera stands in the road at (42, 23, −18) and looks up at the
+church's tower. **Before**, the steeple stood six tenths of a block
+*past* the front wall, which pushed the whole tower towards the
+viewer and off the peak of the gable — which is what read as "off
+centre". **After**, it stands flush with the facade, on the gable's
+top step, with every part of it over roof.
+
+### `town-porch-before.png` / `town-porch-after.png` — the west boardwalk
+
+The camera stands on the west walk at (39, 23, −6) and looks north.
+**Before**, one porch roof ran the length of the street at a height
+that fitted nothing, and the shopfronts stood two to three blocks
+short of the walk. **After**, each porch is its own building's porch
+at its own eaves height, standing on posts, its inner edge in the
+wall; the shopfronts stand on the walk's edge; and the pale slab on
+the boards is the step down to the sheriff's door.
+
+### `town-street-before.png` / `town-street-after.png` — the street from the south
+
+The camera stands at (42, 23, 2) and looks north up the street.
+**Before**, the west row stood back from the walk and the road held
+the town sign's posts, the lamps and the steps. **After**, both rows
+stand on their front lines, the porch roofs lean out of the walls, and
+the road holds nothing but the kerb stones trodden to its edge.
+
+### `town-fence-after.png` — the north end of the street
+
+The fence now closes the **road** at the north end, with its rail
+ending at its posts. It used to stand along the west walk in front of
+the church, with the rail overhanging the posts by a block and a half
+at each end — which is how a fence reads as two fences crossing.
+
+### `town-bay-after.png` — the blacksmith's forge bay
+
+The three horseshoes hang on the **back wall** of the open bay, in the
+sight line of the doorway. They used to hang in the middle of the bay
+with nothing behind them, so from the street they were three slabs of
+iron floating in the doorway.
+
+### The pair images
+
+`town-church-pair.png`, `town-porch-pair.png` and `town-street-pair.png`
+are the before arm above the after arm, for the picture rather than the
+number.
+
+---
+
 ## The second pass — the town with a street on it
 
 D37 rebuilt the town against the concept art: boardwalks down both

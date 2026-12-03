@@ -363,8 +363,60 @@ impl<'a> Mesher<'a> {
                 }
             }
 
+            // **A detail box's face never fights the surface it stands
+            // on.** A face that is exactly on a whole block's boundary
+            // is the same plane as that block's face, and two coplanar
+            // surfaces fight for the depth test: the depth test picks
+            // one of them by a hair, and which one changes as the
+            // camera moves, so the texture flashes.
+            //
+            // The town is built on the ground, so this is not a
+            // corner case: a hundred of the town's boxes have a face
+            // exactly coplanar with the ground they stand on — the
+            // boardwalks, the steps, the kerb lamps, the window
+            // frames.
+            let axis = if face.normal[0] != 0 {
+                0
+            } else if face.normal[1] != 0 {
+                1
+            } else {
+                2
+            };
+            let sign = face.normal[axis] as f32;
+            let plane = box_.centre[axis] + sign * half[axis];
+            // Only an axis-aligned box has a plane that can be on a
+            // block boundary; a turned box cuts through the ground
+            // instead of lying on it, and so has nothing to fight.
+            let on_a_boundary = box_.yaw.abs() < 0.001 && (plane - plane.round()).abs() < 0.002;
+
             for cell_a in cells(extent_a).into_iter() {
                 for cell_b in cells(extent_b).into_iter() {
+                    // The cell's own place on the face, in the box's
+                    // frame, so the probe below is of the block under
+                    // **this** cell and not under the middle of the
+                    // face.
+                    if on_a_boundary {
+                        let mut local = [0.0; 3];
+                        local[a] = (cell_a.0 + cell_a.1) / 2.0;
+                        local[b] = (cell_b.0 + cell_b.1) / 2.0;
+                        local[axis] = sign * half[axis];
+                        let world = box_.to_world(local);
+                        let outside = [
+                            (world[0] + normal[0] * 0.5).floor() as i32,
+                            (world[1] + normal[1] * 0.5).floor() as i32,
+                            (world[2] + normal[2] * 0.5).floor() as i32,
+                        ];
+                        if self
+                            .blocks
+                            .block_at(outside[0], outside[1], outside[2])
+                            .is_some()
+                        {
+                            // The solid block's face and this face are
+                            // the same plane. Draw the solid one.
+                            continue;
+                        }
+                    }
+
                     let mut vertices = [Vertex {
                         position: [0.0; 3],
                         uv: [0.0; 2],
@@ -624,6 +676,88 @@ mod tests {
             yaw: 0.0,
             material: BlockId::from_raw(3),
         }
+    }
+
+    /// A mesh of one detail box over a chunk with a block at (8, 7, 8),
+    /// so the ground's top face is at y = 8.
+    fn mesh_of_over_ground(boxes: &[DetailBox]) -> Mesh {
+        let mut chunk = Chunk::new(ChunkPos::new(0, 0), BlockId::from_raw(0));
+        chunk.set(8, 7, 8, BlockId::from_raw(3));
+        let source = SingleChunk::new(&chunk);
+        let mesher = Mesher::new(&source, &OneTile, Sun::default()).with_boxes(boxes);
+        mesher.mesh((0, 0), CHUNK_SIZE as i32, CHUNK_HEIGHT as i32)
+    }
+
+    /// The quads that lie flat at a height.
+    fn flat_at(mesh: &Mesh, height: f32) -> usize {
+        mesh.quads
+            .iter()
+            .filter(|q| {
+                q.vertices
+                    .iter()
+                    .all(|v| (v.position[1] - height).abs() < 0.001)
+            })
+            .count()
+    }
+
+    #[test]
+    fn a_face_coplanar_with_the_ground_is_not_drawn() {
+        // Two coplanar surfaces fight for the depth test, and the
+        // loser changes as the camera moves: the texture flashes. So
+        // the box's own bottom face is left out where it lies exactly
+        // on the block it stands on, and the solid block's face is
+        // drawn instead.
+        //
+        // The ground block's own top face is at the same height, so the
+        // count at y = 8 is one — the block's — and not two.
+        let mut box_ = box_of([1.0, 1.0, 1.0]);
+        box_.centre = [8.0, 8.5, 8.0]; // the bottom face is at y = 8
+        let mesh = mesh_of_over_ground(&[box_]);
+        assert_eq!(flat_at(&mesh, 8.0), 1, "the box's coplanar face was drawn");
+        // Six faces of the ground block and five of the box: the one
+        // that would have fought is not there.
+        assert_eq!(mesh.quads.len(), 11);
+    }
+
+    #[test]
+    fn a_face_just_above_the_ground_is_drawn() {
+        // The rule is about coplanarity, not about being near the
+        // ground: a face a tenth of a block above the surface has
+        // nothing to fight with, and is drawn as it is.
+        let mut box_ = box_of([1.0, 1.0, 1.0]);
+        box_.centre = [8.0, 8.6, 8.0]; // the bottom face is at y = 8.1
+        let mesh = mesh_of_over_ground(&[box_]);
+        assert_eq!(flat_at(&mesh, 8.1), 1, "the box's own face is drawn");
+        // Six faces of the ground block and six of the box.
+        assert_eq!(mesh.quads.len(), 12);
+    }
+
+    #[test]
+    fn the_ground_only_takes_the_cells_it_is_under() {
+        // The rule is per cell: a wide box over a step keeps the cells
+        // that hang over the air.
+        let mut chunk = Chunk::new(ChunkPos::new(0, 0), BlockId::from_raw(0));
+        chunk.set(7, 7, 8, BlockId::from_raw(3));
+        let source = SingleChunk::new(&chunk);
+        let box_ = DetailBox {
+            centre: [8.0, 8.5, 8.0],
+            size: [3.0, 1.0, 1.0],
+            yaw: 0.0,
+            material: BlockId::from_raw(3),
+        };
+        let boxes = [box_];
+        let mesher = Mesher::new(&source, &OneTile, Sun::default()).with_boxes(&boxes);
+        let mesh = mesher.mesh((0, 0), CHUNK_SIZE as i32, CHUNK_HEIGHT as i32);
+        // The block's own top face, and the two cells of the box's
+        // bottom face that hang over the air.
+        assert_eq!(
+            flat_at(&mesh, 8.0),
+            3,
+            "two of the three cells are over air"
+        );
+        // Six faces of the block, and thirteen of the box: the three
+        // bottom cells are two, not three.
+        assert_eq!(mesh.quads.len(), 19);
     }
 
     #[test]

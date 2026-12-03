@@ -4,6 +4,64 @@ Pictures that are evidence, not decoration. Each one is the **same
 camera** in every arm, so the difference between two of them is the
 thing under test and nothing else.
 
+## The town's parts joined by numbers — D42
+
+Kyle walked the town and sent seven pictures. Every complaint was a
+*relationship between two things*, so every one of them is now a
+number in the town. Each pair below is the **same camera** in both
+arms: the **before** arm is the previous commit's build, the **after**
+arm is this one, and the difference between them is the change and
+nothing else.
+
+### `town-church2-before.png` / `town-church2-after.png` — the steeple
+
+The camera stands in the road at (42, 23, −18) and looks up at the
+church's tower. **Before**, the steeple stood six tenths of a block
+*past* the front wall, which pushed the whole tower towards the
+viewer and off the peak of the gable — which is what read as "off
+centre". **After**, it stands flush with the facade, on the gable's
+top step, with every part of it over roof.
+
+### `town-porch-before.png` / `town-porch-after.png` — the west boardwalk
+
+The camera stands on the west walk at (39, 23, −6) and looks north.
+**Before**, one porch roof ran the length of the street at a height
+that fitted nothing, and the shopfronts stood two to three blocks
+short of the walk. **After**, each porch is its own building's porch
+at its own eaves height, standing on posts, its inner edge in the
+wall; the shopfronts stand on the walk's edge; and the pale slab on
+the boards is the step down to the sheriff's door.
+
+### `town-street-before.png` / `town-street-after.png` — the street from the south
+
+The camera stands at (42, 23, 2) and looks north up the street.
+**Before**, the west row stood back from the walk and the road held
+the town sign's posts, the lamps and the steps. **After**, both rows
+stand on their front lines, the porch roofs lean out of the walls, and
+the road holds nothing but the kerb stones trodden to its edge.
+
+### `town-fence-after.png` — the north end of the street
+
+The fence now closes the **road** at the north end, with its rail
+ending at its posts. It used to stand along the west walk in front of
+the church, with the rail overhanging the posts by a block and a half
+at each end — which is how a fence reads as two fences crossing.
+
+### `town-bay-after.png` — the blacksmith's forge bay
+
+The three horseshoes hang on the **back wall** of the open bay, in the
+sight line of the doorway. They used to hang in the middle of the bay
+with nothing behind them, so from the street they were three slabs of
+iron floating in the doorway.
+
+### The pair images
+
+`town-church-pair.png`, `town-porch-pair.png` and `town-street-pair.png`
+are the before arm above the after arm, for the picture rather than the
+number.
+
+---
+
 ## The second pass — the town with a street on it
 
 D37 rebuilt the town against the concept art: boardwalks down both
@@ -52,7 +110,73 @@ The white is the town.
 - **157,088 pixels** of strong difference (channel delta > 60) in a
   780×437 frame, out of 340,860.
 
-### The first pass — the town, from the south end of the street
+### The walk's fixes — what Kyle saw in the video
+
+Kyle walked the town and sent a video. These are the pictures for the
+four things that came out of it, each one the **same camera** in every
+arm, so the difference between two of them is the thing under test and
+nothing else.
+
+Three arms, all serving **the same town**:
+
+- `fixes-before-*` — the client before the two texture fixes: no
+  coplanar rule, no atlas gutter.
+- `fixes-coplanar-*` — the new mesher (the coplanar rule) but the old
+  atlas, with no gutter.
+- `fixes-after-*` — the new mesher and the new atlas.
+
+### `fixes-after-skyline.png` — the north end of the street
+
+The windmill on the skyline with the water tower: sixteen radial sails
+with a rim round their tips, a tail vane, and a gallery with a rail,
+standing on the open ground at the north-west where a player can see
+it. It used to stand behind the west row of buildings, where the
+roofline cut across it.
+
+### `fixes-after-steeple.png` — the church
+
+The gable's four steps, and the steeple standing on the top one, with
+the cross above it. The gable's last step used to be a zero-width box
+that drew nothing, so the gable ended in a flat ridge and the steeple
+stood on it like a flag on a post.
+
+### `fixes-after-southend.png` — the town's south end
+
+The road runs on past the town and thins out into the country, and the
+town's sign goes across the road on two posts. It used to stop dead at
+a wall of gable ends.
+
+### `fixes-after-walk.png` — the street
+
+The boardwalk down the east side with its rails and posts, the
+shopfronts, the kerb lamps and the telegraph line.
+
+### The two texture fixes, measured
+
+| camera | the coplanar rule alone | the atlas gutter alone |
+|---|---|---|
+| walk | 0 | 400 |
+| skyline | 0 | 462 |
+| south end | 399 | 697 |
+| the church | 0 | 697 |
+
+Strong-differing pixels (channel delta > 60) in a 780×437 frame, out
+of 340,860. The **baseline** — the same view captured twice in the
+same arm, nothing happening in between — is **0** pixels.
+
+The coplanar rule changes almost nothing in a *still*, and that is the
+point: the fight it removes only shows when the camera moves, so a
+still cannot show it either way. The gutter shows in a still, because
+the seam is always there.
+
+### `fixes-diff-gutter-*.png` — where the gutter changed the picture
+
+Every pixel where the atlas with a gutter differs from the atlas
+without one, in white, over the dimmed picture. The white is along the
+edges of the surfaces: the boardwalk's planks against the ground, the
+window frames against the plaster, the road against the kerb.
+
+## The first pass — the town, from the south end of the street
 
 The camera stands in the street at (43, 23, −6) and looks north up it.
 The shopfronts on the right are lit — the sun is in the west, and they

@@ -897,6 +897,26 @@ sign and the sheriff's sign are **gone**, the assay office's sign and
 the saloon's are not; three roofs carry a patch of another material.
 The pictures are in `docs/proofs/`.
 
+**D39 — 2026-12-02 — The frame time belongs on the screen.**
+The mesher runs on the browser's main thread, so the frame time is
+the number that decides whether the world is drawable at a walking
+pace — and it is the number that was hardest to get honestly. A
+screenshot cannot show stutter. A recording can, but only as
+inference: duplicated frames, a guessed cause. So the client now
+prints **the smoothed frame time and the frames per second** on the
+page, beside the player's position, where the player and the proof can
+both read it.
+
+Measured in the capture harness (software rendering, so the absolute
+numbers are pessimistic and the *difference* is the honest part): the
+town costs about **eighteen milliseconds a frame** over the same view
+with the town taken away — 43 ms against 24 ms. That is a real cost
+and it is a known one now, which is the whole point.
+
+Rejected: reporting the frame time from a recording's frame count
+(inference dressed as a measurement); a frame counter with no time in
+it (a number without a unit is a number nobody can act on).
+
 **D38 — 2026-12-02 — A capture must not change the world it measures.**
 A click on the canvas is an **edit** — the left button breaks the block
 you are looking at — and a photograph of the world clicks the canvas to
@@ -1654,6 +1674,13 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-02 — The frame time belongs on the screen (D39).**
+The client prints its smoothed frame time and its frames per second
+beside the player's position. The harness reads 43 ms/frame with the
+town and 24 ms without it, so the town costs about eighteen
+milliseconds a frame — and now that is a number on the screen instead
+of a thing inferred from a recording.
 
 **2026-12-02 — A capture must not change the world it measures (D38).**
 The proof capture was editing the world. Forty-seven block edits —

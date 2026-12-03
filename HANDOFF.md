@@ -133,6 +133,14 @@ takes it away; that is the control.
   **The client's log panel is HTML**: hide `#panel` and `#log` with
   `document.getElementById('panel').style.display='none'` before a
   capture, or the picture is half log.
+- **The client prints its frame time.** The panel line under the
+  canvas reads `standing at x, y, z · 43.7 ms/frame (23 fps)`. The
+  mesher runs on the browser's main thread, so that number is the one
+  that says whether the world is drawable at a walking pace. In the
+  capture harness (software rendering) the town costs about **18 ms a
+  frame** over the same view without it — 43 against 24 — and on a
+  real GPU the absolute number will be far better while the
+  difference stays.
 - **A capture must not change the world it measures.** A click on the
   canvas is an edit, and the browser takes the mouse to take the
   picture — so the capture was chewing holes in the world it was

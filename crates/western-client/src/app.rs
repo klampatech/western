@@ -947,6 +947,13 @@ fn loop_frames(
     let mut last_time = 0.0f64;
     // The frames since the last time the client asked what changed.
     let mut frames = 0u32;
+    // How long a frame takes, smoothed. The mesher runs on the
+    // browser's main thread, so this number is the one that says
+    // whether the town is drawable at a walking pace -- and a number
+    // on the screen is the only honest way to report it: a capture
+    // cannot see stutter, and a recording of it has to be read back
+    // as duplicated frames.
+    let mut frame_ms = 16.7f32;
 
     let closure = Closure::<dyn FnMut(f64)>::new(move |time: f64| {
         let delta = if last_time == 0.0 {
@@ -955,6 +962,7 @@ fn loop_frames(
             (((time - last_time) / 1000.0) as f32).clamp(0.0, 0.1)
         };
         last_time = time;
+        frame_ms = frame_ms * 0.9 + delta * 1000.0 * 0.1;
 
         {
             let mut state = input.borrow_mut();
@@ -1002,7 +1010,14 @@ fn loop_frames(
             if let Some(document) = web_sys::window().and_then(|w| w.document())
                 && let Some(where_) = document.get_element_by_id("where")
             {
-                let text = format!("standing at {:.0}, {:.0}, {:.0}", feet[0], feet[1], feet[2]);
+                let text = format!(
+                    "standing at {:.0}, {:.0}, {:.0} \u{b7} {:.1} ms/frame ({:.0} fps)",
+                    feet[0],
+                    feet[1],
+                    feet[2],
+                    frame_ms,
+                    1000.0 / frame_ms.max(0.1)
+                );
                 where_.set_inner_html(&text);
             }
         }

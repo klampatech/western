@@ -757,12 +757,18 @@ fn church() -> Vec<Piece> {
             "charcoal_timber",
         ));
     }
-    // The gable, stepped.
-    for step in 0..4 {
-        let half = 3.0 - step as f32;
+    // The gable, stepped: four steps, each narrower and a little
+    // higher than the last.
+    //
+    // The last step used to be a zero-width box, which drew nothing,
+    // so the gable ended in a flat ridge and the steeple stood on it
+    // like a flag on a post. The top step is now exactly as wide as
+    // the steeple, and the steeple stands on it.
+    const GABLE: [(f32, f32); 4] = [(3.0, 4.6), (2.37, 5.05), (1.74, 5.5), (1.1, 5.95)];
+    for (half, base) in GABLE {
         pieces.push(between(
-            [-half, 4.6 + step as f32 * 0.45, -4.0],
-            [half, 4.6 + (step + 1) as f32 * 0.45, 4.0],
+            [-half, base, -4.0],
+            [half, base + 0.45, 4.0],
             "bleached_board",
         ));
     }
@@ -803,9 +809,11 @@ fn church() -> Vec<Piece> {
 
 /// The windmill: a braced tower and a wheel.
 ///
-/// The wheel is in the plane of the street, so it faces the wind. Its
-/// blades are stepped round the hub, because a box can only be turned
-/// about the vertical and a circle has to be built out of squares.
+/// The wheel is on the **east** face of the frame, which is the face
+/// the street is on, and it is a wheel of sixteen radial sails with a
+/// rim round their tips. The old one had its wheel in the plane of
+/// the street, where every player who walked down it saw the wheel
+/// edge-on — a wheel you see edge-on is a wheel that is not there.
 fn windmill() -> Vec<Piece> {
     let mut pieces = vec![
         // The four legs, leaning in as they rise.
@@ -815,7 +823,7 @@ fn windmill() -> Vec<Piece> {
         between([1.2, 0.0, 1.2], [1.6, 9.0, 1.6], "charcoal_timber"),
     ];
     // The bracing: a band of crossed boards every two blocks.
-    for y in [2.0, 4.0, 6.0, 8.0] {
+    for y in [1.9, 3.9, 5.9, 7.9] {
         let t = (9.0 - y) / 9.0;
         let half = 1.6 - 0.4 * t;
         pieces.push(between(
@@ -839,47 +847,85 @@ fn windmill() -> Vec<Piece> {
             "weathered_plank",
         ));
     }
-    // The hub, and the wheel around it.
+    // The wheel, on the **south** face of the frame.
+    //
+    // Its plane is north-south, so a player standing anywhere on the
+    // street to the south of it sees the wheel face-on — and, because
+    // the sun is in the west and a little to the south, a
+    // south-facing wheel is **lit**. A wheel facing away from the sun
+    // is a wheel that is always a dark shape.
+    //
+    // A box can only be turned about the vertical, so a blade cannot
+    // be rotated into place: it is a short **staircase** of boards
+    // stepping out along the radius. At any distance a player will
+    // see it from, that reads as a blade.
+    const SPOKES: usize = 16;
+    const RADIUS: f32 = 2.4;
+    let hub = [0.0, 9.7, 1.6];
+    // The hub itself, and the shaft that carries it.
     pieces.push(between(
-        [-0.5, 8.6, -0.5],
-        [0.5, 9.6, 0.5],
+        [hub[0] - 0.35, hub[1] - 0.35, hub[2] - 0.35],
+        [hub[0] + 0.35, hub[1] + 0.35, hub[2] + 0.35],
         "charcoal_timber",
     ));
-    // The blades: sixteen of them, stepped round the hub.
-    for blade in 0..16 {
-        let angle = blade as f32 * std::f32::consts::TAU / 16.0;
+    pieces.push(between(
+        [-0.18, hub[1] - 0.18, -1.0],
+        [0.18, hub[1] + 0.18, hub[2] - 0.2],
+        "charcoal_timber",
+    ));
+    // The blades: sixteen sails, each a board running out from the
+    // hub, and the rim that joins their tips.
+    for spoke in 0..SPOKES {
+        let angle = spoke as f32 * std::f32::consts::TAU / SPOKES as f32;
+        pieces.extend(blade(&hub, angle, 0.5, RADIUS, 0.3, "straw"));
+    }
+    for block in 0..16 {
+        let angle = block as f32 * std::f32::consts::TAU / 16.0;
         let (sin, cos) = angle.sin_cos();
-        let (dx, dy) = (cos, sin);
-        // A blade is a long thin board running out from the hub, so it
-        // is written as the box that covers that line.
-        let mid = 1.15;
-        let (x, y) = (dx * mid, dy * mid);
-        let half = 0.09;
-        let (bx0, bx1) = (x - half, x + half);
-        let (by0, by1) = if dx.abs() > dy.abs() {
-            (y - half - 0.4, y + half + 0.4)
-        } else {
-            (y - half, y + half)
-        };
+        let (x, y) = (cos * RADIUS, sin * RADIUS);
         pieces.push(between(
-            [bx0, 9.1 + by0, -0.05],
-            [bx1, 9.1 + by1, 0.05],
-            "straw",
+            [hub[0] + x - 0.24, hub[1] + y - 0.24, hub[2] - 0.07],
+            [hub[0] + x + 0.24, hub[1] + y + 0.24, hub[2] + 0.07],
+            "charcoal_timber",
         ));
     }
-    // The tail vane, behind the wheel.
+    // The tail vane, behind the wheel: the thing that turns the mill
+    // into the west wind.
     pieces.push(between(
-        [-0.14, 8.8, 0.5],
-        [0.14, 10.0, 0.66],
+        [-0.16, hub[1] - 0.2, hub[2] + 0.2],
+        [0.16, hub[1] + 1.6, hub[2] + 2.3],
         "charcoal_timber",
     ));
     pieces.push(between(
-        [-0.9, 9.2, 0.66],
-        [0.9, 10.4, 0.8],
+        [-0.9, hub[1] + 0.3, hub[2] + 2.1],
+        [0.9, hub[1] + 1.9, hub[2] + 2.3],
+        "weathered_plank",
+    ));
+    // The gallery: a platform at the top of the frame, and its rail.
+    pieces.push(between(
+        [-1.3, 9.0, -1.3],
+        [1.3, 9.2, 1.3],
+        "weathered_plank",
+    ));
+    for (x, z) in [(-1.2, -1.2), (1.2, -1.2), (-1.2, 1.2), (1.2, 1.2)] {
+        pieces.push(between(
+            [x - 0.1, 9.2, z - 0.1],
+            [x + 0.1, 10.1, z + 0.1],
+            "charcoal_timber",
+        ));
+    }
+    pieces.push(between(
+        [-1.3, 10.0, -1.3],
+        [1.3, 10.15, -1.15],
+        "weathered_plank",
+    ));
+    pieces.push(between(
+        [-1.3, 10.0, 1.15],
+        [1.3, 10.15, 1.3],
         "weathered_plank",
     ));
     // The ladder up the leg.
-    for y in (0..18).map(|i| i as f32 * 0.5) {
+    for y in (0..20).map(|i| i as f32 * 0.5) {
         pieces.push(between(
             [-0.4, y, -1.5],
             [0.4, y + 0.08, -1.34],
@@ -887,6 +933,45 @@ fn windmill() -> Vec<Piece> {
         ));
     }
     pieces
+}
+
+/// One blade of the windmill's wheel.
+///
+/// The wheel's plane is north-south, and a box can only be turned
+/// about the vertical, so a blade cannot be rotated into place: it is
+/// a short **staircase** of boards stepping out along the radius.
+fn blade(
+    hub: &[f32; 3],
+    angle: f32,
+    from: f32,
+    to: f32,
+    width: f32,
+    material: &'static str,
+) -> Vec<Piece> {
+    let (sin, cos) = angle.sin_cos();
+    let steps = 5;
+    let mut out = Vec::new();
+    for step in 0..steps {
+        let r0 = from + (to - from) * step as f32 / steps as f32;
+        let r1 = from + (to - from) * (step + 1) as f32 / steps as f32;
+        let mid = (r0 + r1) / 2.0;
+        let (x, y) = (cos * mid, sin * mid);
+        // Each step is the board that covers the blade at this
+        // radius: it runs along whichever way the blade leans, and is
+        // as wide as the blade across.
+        let half_len = (r1 - r0) / 2.0 + 0.03;
+        let (x0, x1, y0, y1) = if cos.abs() > sin.abs() {
+            (x - half_len, x + half_len, y - width / 2.0, y + width / 2.0)
+        } else {
+            (x - width / 2.0, x + width / 2.0, y - half_len, y + half_len)
+        };
+        out.push(between(
+            [hub[0] + x0, hub[1] + y0, hub[2] - 0.05],
+            [hub[0] + x1, hub[1] + y1, hub[2] + 0.05],
+            material,
+        ));
+    }
+    out
 }
 
 /// The water tower: a braced frame and a tank.
@@ -1094,10 +1179,16 @@ pub fn placements() -> Vec<Placement> {
             at: [34.4, -24.0],
             yaw: 90.0,
         },
-        // The windmill, behind the town, its wheel over the roofs.
+        // The windmill, at the **north-west** end, out on the open
+        // ground with the water tower.
+        //
+        // It used to stand behind the west row of buildings, where a
+        // player on the street could not see it at all: the roofline
+        // cut across it. A landmark that is hidden behind the town is
+        // not a landmark.
         Placement {
             building: &WINDMILL,
-            at: [30.0, -13.0],
+            at: [25.0, -31.0],
             yaw: 0.0,
         },
         // The water tower stands at the north end, on the west side,
@@ -1129,8 +1220,34 @@ fn furniture() -> Vec<Piece> {
         // country reads as one thing.
         between(
             [TOWN_ORIGIN[0] - 2.5, -0.2, -27.0],
-            [TOWN_ORIGIN[0] + 1.0, 0.1, 1.0],
+            [TOWN_ORIGIN[0] + 1.0, 0.1, 6.0],
             "sand",
+        ),
+        // And it thins out past the south end, so the town is arrived
+        // at rather than bounded. A street that stops dead at a wall
+        // of gable ends is a street that ends.
+        between(
+            [TOWN_ORIGIN[0] - 1.7, -0.2, 6.0],
+            [TOWN_ORIGIN[0] + 0.2, 0.1, 10.5],
+            "sand",
+        ),
+        // The town's sign, across the road at the south end: two posts
+        // and a board over them, so a player walking up the street
+        // reads the town before they are in it.
+        between(
+            [TOWN_ORIGIN[0] - 2.7, 0.0, 3.3],
+            [TOWN_ORIGIN[0] - 2.5, 2.6, 3.5],
+            "charcoal_timber",
+        ),
+        between(
+            [TOWN_ORIGIN[0] + 0.9, 0.0, 3.3],
+            [TOWN_ORIGIN[0] + 1.1, 2.6, 3.5],
+            "charcoal_timber",
+        ),
+        between(
+            [TOWN_ORIGIN[0] - 2.9, 2.1, 3.2],
+            [TOWN_ORIGIN[0] + 1.3, 2.9, 3.5],
+            "ochre_paint",
         ),
     ];
 

@@ -897,6 +897,28 @@ sign and the sheriff's sign are **gone**, the assay office's sign and
 the saloon's are not; three roofs carry a patch of another material.
 The pictures are in `docs/proofs/`.
 
+**D40 — 2026-12-02 — A detail box's face never fights the surface it
+stands on.**
+Kyle's walk video showed textures **flashing** along the buildings and
+the steps. The cause was not a texture and not the depth buffer: a
+hundred of the town's four hundred and fifty-six boxes had a face
+**exactly coplanar** with the ground they stood on — the boardwalks,
+the steps, the kerb lamps, the window frames. Two coplanar surfaces
+fight for the depth test, the depth test picks one of them by a
+hair, and which one it picks changes as the camera moves.
+
+So the mesher now leaves out a detail box's face where it lies on a
+whole block's boundary and a solid block is on the other side of it,
+and draws the solid block's face instead. The rule is **per cell**, so
+a wide box over a step keeps the cells that hang over the air, and it
+applies only to an axis-aligned box, because a turned box cuts through
+the ground rather than lying on it.
+
+Rejected: lifting the town's boxes a hair (the generator would have to
+know the ground's height everywhere, and the rule would live in the
+town instead of in the renderer); a depth bias (it hides the fight
+rather than ending it); turning the fight into a texture problem.
+
 **D39 — 2026-12-02 — The frame time belongs on the screen.**
 The mesher runs on the browser's main thread, so the frame time is
 the number that decides whether the world is drawable at a walking
@@ -1674,6 +1696,14 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-02 — A detail box's face never fights the ground (D40).**
+Kyle's walk video showed textures flashing along the buildings and the
+steps. A hundred of the town's boxes had a face exactly coplanar with
+the ground they stood on, and two coplanar surfaces fight for the
+depth test. The mesher now leaves out a detail box's face where it
+lies on a whole block's boundary, and draws the solid block's face
+instead; the rule is per cell and only for an axis-aligned box.
 
 **2026-12-02 — The frame time belongs on the screen (D39).**
 The client prints its smoothed frame time and its frames per second

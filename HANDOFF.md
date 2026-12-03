@@ -48,6 +48,57 @@ washes at **x 34..52, z −27..−5**. The street runs north–south down
 takes it away; that is the control.
 **Canonical spec:** `docs/SPEC.md` (**D36** added; §7 and §8 updated)
 
+### The walk's list — what Kyle saw, and what is done
+
+Kyle walked the town on his Mac and sent a video (133 seconds, pulled
+off the machine with `scp`). His notes plus mine, in the order they
+were worth doing. **Four are done in this branch; four are not.**
+
+**DONE**
+
+1. **The church's steeple floated on a smaller peak.** The gable's
+   last step was a **zero-width box**, which drew nothing, so the
+   gable ended in a flat ridge and the steeple stood on it like a flag
+   on a post. The gable now has four real steps and the top one is
+   exactly as wide as the steeple.
+2. **The windmill needed refining.** Its wheel was sixteen **tangential
+   paddles** round a hub of less than a block and a half — a thin star
+   — and it stood behind the west row of buildings, where a player on
+   the street could not see it at all. It now has sixteen **radial
+   sails** with a rim round their tips, a tail vane, a gallery with a
+   rail, and it stands on the open ground at the north-west with the
+   water tower, where it is on the skyline. Its wheel faces **south**,
+   because the sun is in the west and a little to the south, and a
+   wheel facing away from the sun is always a dark shape.
+3. **Textures flashed along the buildings and steps.** A hundred of the
+   town's boxes had a face exactly coplanar with the ground, and two
+   coplanar surfaces fight for the depth test — which is D40's rule,
+   and the fix is in the mesher, not in the town.
+4. **The town had a blank end.** The road stopped dead and the first
+   thing on the left was a bare gable wall. The road now runs on past
+   the south end and thins out into the country, and the town's sign
+   goes across the road on two posts, so a player walking up reads the
+   town before they are in it.
+
+**NOT DONE — the list to work through**
+
+5. **The interiors are too dark.** A detail box has **no light model**
+   at all: its faces take the shade of the direction they face, so a
+   room's inside wall is a wall's shade — thirty per cent. The fix is
+   a light model for the second channel (an ambient floor, or a
+   sky-visibility term), and it is a renderer change, not a town one.
+6. **The pale ground reads as tiling.** The block seams show as a
+   grid a block wide, so the street looks like a tiled floor rather
+   than dust. This is the atlas's sand texture, so the fix is an asset
+   decision, not a code one.
+7. **Nothing casts a shadow.** Detail boxes are not cells in a grid,
+   so the porch roof shades nothing and no building shades the street
+   beside it. The voxels have a real shadow pass; the second channel
+   has none.
+8. **The player walks through walls.** The collision is a **height map
+   of the ground**, so nothing blocks a player — the buildings and the
+   cliffs alike. This is a whole-project gap, not a town one.
+
 ### What landed (PR #19)
 
 - **The second channel.** `western_core::protocol::DetailBox` is new: a

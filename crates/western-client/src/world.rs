@@ -15,7 +15,7 @@
 use std::collections::BTreeMap;
 
 use western_core::protocol::{BlockTable, ChunkWire};
-use western_core::{AtlasManifest, BlockId};
+use western_core::{AtlasManifest, BlockId, DetailBox};
 
 use western_world::chunk::{CHUNK_HEIGHT, CHUNK_SIZE, Chunk, ChunkPos};
 
@@ -28,6 +28,12 @@ pub struct ClientWorld {
     /// the same every time — a world that draws in a different order
     /// each frame is a world whose pictures cannot be compared.
     chunks: BTreeMap<ChunkPos, Chunk>,
+    /// The detail boxes, by the chunk they belong to.
+    ///
+    /// This is the second channel, kept beside the chunks it belongs
+    /// with: a chunk's boxes are meshed with the chunk, and forgotten
+    /// with it.
+    boxes: BTreeMap<ChunkPos, Vec<DetailBox>>,
     blocks: BlockTable,
     manifest: AtlasManifest,
 }
@@ -85,6 +91,7 @@ impl ClientWorld {
     pub fn new(blocks: BlockTable, manifest: AtlasManifest) -> ClientWorld {
         ClientWorld {
             chunks: BTreeMap::new(),
+            boxes: BTreeMap::new(),
             blocks,
             manifest,
         }
@@ -106,6 +113,11 @@ impl ClientWorld {
         let pos = ChunkPos::new(wire.pos_x, wire.pos_z);
         let chunk = Chunk::from_flat(pos, &flat);
         self.chunks.insert(pos, chunk);
+        if wire.boxes.is_empty() {
+            self.boxes.remove(&pos);
+        } else {
+            self.boxes.insert(pos, wire.boxes.clone());
+        }
         Ok(pos)
     }
 
@@ -117,6 +129,7 @@ impl ClientWorld {
     /// Forget a chunk that has gone out of range.
     pub fn remove(&mut self, pos: ChunkPos) {
         self.chunks.remove(&pos);
+        self.boxes.remove(&pos);
     }
 
     /// The chunk at a position, if the client has it.
@@ -298,7 +311,10 @@ impl ClientWorld {
         if !self.chunks.contains_key(&pos) {
             return None;
         }
-        let mesher = Mesher::new(self, self, crate::mesher::Sun::default());
+        // The chunk's detail boxes are meshed with the chunk: they
+        // are the chunk's second channel, and they belong to it.
+        let boxes = self.boxes.get(&pos).map(|b| b.as_slice()).unwrap_or(&[]);
+        let mesher = Mesher::new(self, self, crate::mesher::Sun::default()).with_boxes(boxes);
         Some(mesher.mesh(
             (pos.x * CHUNK_SIZE as i32, pos.z * CHUNK_SIZE as i32),
             CHUNK_SIZE as i32,

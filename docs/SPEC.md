@@ -339,6 +339,17 @@ or by a test, so it cannot silently rot:
   **4,727 bytes** on the wire — run-length encoded from 32,768 blocks — and
   meshes to **2,684 faces / 10,736 vertices**. The client's chunk has a
   baked light range of **0.074 to 0.850**.
+- **A chunk carries a second channel, and there is a town on it.** The
+  voxel payload is still the world — a palette plus run-length encoding,
+  the dull format **D24** chose — and after it a chunk now carries a
+  list of **detail boxes**: a centre, a size, a material and a turn,
+  thirty bytes each. The mesher turns them into extra quads in the
+  same mesh, so the renderer does not know or care which is which, and
+  the boxes are what a town is made of. The first town is
+  **hand-authored** — a street, its plots, hitching posts, a water
+  tower and a telegraph line — and it stands on the ground that is
+  actually there. **169 boxes** over five chunks, measured against a
+  `--no-town` control that has none.
 - **The world is bigger than one chunk, and the seam is invisible.** The
   server generates any chunk on demand and caches it; the client keeps a
   square of chunks around the camera (5×5 wanted, one ring more kept) and
@@ -523,6 +534,16 @@ A second *player*, session management, chat and social are later. The
       else. The pictures are in `docs/proofs/`.*)
 - [ ] A **western town** generates and *reads as a western town*: a street
       axis, buildings fronting it, a hitching post, a water tower
+      (**D36** — the town now *reads*: it is hand-authored, on a street
+      axis, with the shopfronts fronting it, hitching posts, a water
+      tower and a telegraph line, and the proof pictures are in
+      `docs/proofs/`. What is **not** done is the half that says
+      *generates* — the generator that varies this town does not exist
+      yet, which is D31's own order: the town is built by hand first.
+      **D37** adds the second pass: the street has boardwalks, the
+      shopfronts have parapets and sign boards, the buildings are
+      hollow, and the church and the windmill stand up. The town reads;
+      it is still hand-authored.)
 - [ ] **Ride a horse**
 - [ ] One NPC walks a daily schedule
 - [x] Concept art exists for the art direction and **one direction is
@@ -789,6 +810,193 @@ region. In the browser, the persisted arm and the control arm differ
 by **112,347 pixels** of strong difference against a **166-pixel** noise
 floor from a baseline pair, and the difference is a picture of the hole
 and nothing else.
+
+**D36 — 2026-12-02 — A chunk grows a second channel, and the first town is built by hand.**
+A chunk is **one block per cell**, and the mesher emits one quad per
+face. That is a fine way to draw ground and a hopeless way to draw a
+town: a window frame is a fifth of a block, a telegraph wire is a
+sixteenth, and a voxel bitmap cannot say "a fifth of a block" at all.
+So a chunk grows a **second channel** — a list of **detail boxes**
+(centre, size, material, rotation) that the mesher turns into extra
+quads. The voxel payload is untouched: the run-length encoding is
+still the world, and the wire format gains a section after the runs.
+The boxes ride beside the world, not inside it.
+
+**A detail box's material is a block id, not a tile.** The client
+resolves it through the same block table and atlas manifest a voxel
+face uses, so a detail box and a block of the same material show the
+same texture — including the per-position variant the manifest picks.
+One code path draws a town and a dropped barrel.
+
+**A box's face is divided into cells of at most one block.** A
+whole-block cell shows the whole tile, so the material repeats once a
+block rather than being stretched down the face. A smaller cell shows
+the part of the tile that fits, at the tile's own scale — so the edge
+of a board a fifth of a block thick shows a fifth of the tile's height,
+which is what the edge of a board looks like.
+
+**The town is assembled by hand, before anything that varies it.**
+This is **D31**'s own order, and it is the order the risk demands: the
+town is the single highest-risk item in the project, and a generator
+whose output you do not know cannot be debugged. So the buildings are
+data — a list of pieces in a building's own frame — and the blueprint
+format is **boxes at more than one scale**, not a voxel bitmap. The
+first town is a street with its plots fronting it, hitching posts, a
+water tower and a telegraph line, and it is looked at in the browser
+and fixed, and only then does the thing that varies it get written.
+
+**The buildings stand on the ground that is actually there.** Each
+building's base is the surface under its own middle, so the town sits
+on the country rather than floating over it. And the main street is on
+the **east** side of the road, because the sun is in the west and a
+shopfront that faces west is lit: the general store, the saloon and
+the stable are the ones with signs and painted boards, and their faces
+are the ones you can read.
+
+**Wear is a generation step, not a texture.** Rule 5 wants everything
+weathered, and no texture can give you a missing plank or a patched
+roof. So the weathering is geometry: a piece that is **gone** (a sign
+that has fallen) or a piece with another material **laid over it** (a
+board over the tin). The weather is stamped per building from the
+world's seed and the building's name, with the **same generator the
+terrain uses**, so the same world gives the same weathering every time
+the server starts. The town is not a different town each morning.
+
+**A box that crosses a chunk boundary goes in every chunk it
+touches.** A street is longer than a chunk, and a box that belonged to
+one chunk alone would vanish the moment that chunk went out of range.
+The copies are the same geometry in the same place, so the second copy
+loses the depth test against the first and nothing is drawn twice.
+
+Rejected: a voxel-bitmap template format (it cannot express the scale
+hierarchy, and it cannot be edited at the window frame); putting
+sub-voxel geometry *into* the voxel grid (it would break the chunk
+wire format and the mesher for no gain, when detail boxes ride
+alongside instead); weathering as a texture (a missing plank is not a
+pixel); writing the generator first (the failure mode the spec names);
+a town placed by the generator rather than by hand.
+
+What it does **not** do: detail boxes cast **no shadows** and have
+**no ambient occlusion** — they are not made of cells in a grid, so
+there are no corners to darken and nothing to cast; a face whose
+extent is not a whole number of blocks shows a **cut** of the tile
+rather than a perfect repeat; and the generator that varies this town
+does not exist yet, which is the next thing and is D31's own order.
+
+Verified: the town puts **169 detail boxes** into the world's five
+chunks, where the control server puts **none**, and each chunk grows
+by exactly **thirty bytes a box** — chunk (2,−2) from 1,931 to 3,851
+(64 boxes), chunk (2,−1) from 2,641 to 4,981 (78), chunk (3,−1) from
+2,903 to 3,233 (11), chunk (3,−2) from 2,261 to 2,531 (9), chunk (2,0)
+from 2,201 to 2,411 (7). In the browser, the town and the control —
+the same camera, the same ground, the town taken away with
+`--no-town` — differ by **303,059 pixels** of strong difference in the
+band above the log overlay, and the difference is a picture of a
+street. The weathering is visible in the wire: the general store's
+sign and the sheriff's sign are **gone**, the assay office's sign and
+the saloon's are not; three roofs carry a patch of another material.
+The pictures are in `docs/proofs/`.
+
+**D39 — 2026-12-02 — The frame time belongs on the screen.**
+The mesher runs on the browser's main thread, so the frame time is
+the number that decides whether the world is drawable at a walking
+pace — and it is the number that was hardest to get honestly. A
+screenshot cannot show stutter. A recording can, but only as
+inference: duplicated frames, a guessed cause. So the client now
+prints **the smoothed frame time and the frames per second** on the
+page, beside the player's position, where the player and the proof can
+both read it.
+
+Measured in the capture harness (software rendering, so the absolute
+numbers are pessimistic and the *difference* is the honest part): the
+town costs about **eighteen milliseconds a frame** over the same view
+with the town taken away — 43 ms against 24 ms. That is a real cost
+and it is a known one now, which is the whole point.
+
+Rejected: reporting the frame time from a recording's frame count
+(inference dressed as a measurement); a frame counter with no time in
+it (a number without a unit is a number nobody can act on).
+
+**D38 — 2026-12-02 — A capture must not change the world it measures.**
+A click on the canvas is an **edit** — the left button breaks the block
+you are looking at — and a photograph of the world clicks the canvas to
+take the mouse. So the proof capture was chewing holes in the very
+world it was photographing: forty-seven spurious block edits, a trail
+of broken ground and misplaced adobe around the town, sitting in
+`.world/edits.wed` as if a player had done it.
+
+The rule: **a measurement must not change what it measures.** The
+client grows a **diagnostic switch**, `?edit=0`, which turns the edits
+off; every proof capture carries it. The switch is in the diagnostics
+family with `?desync=`, `?reconcile=` and `?others=`, and it has a
+permanent test beside them — the same discipline the other switches
+have. The forty-seven edits were taken back out of the world file (the
+backup is kept), and the file is back to the ninety-nine edits the
+earlier proof left.
+
+Rejected: capturing without the switch and hoping the harness does not
+click; running the proof against a copy of the world (then the copy
+and the world drift apart, and the copy is not the thing being
+measured); deleting the world's edit log (it holds the proof's own
+pit).
+
+**D37 — 2026-12-02 — The street has a boardwalk, and the buildings are hollow.**
+The first town had walls and a roof and no **street**. D36's town was a
+row of boxes beside a strip of dirt, and the only thing that showed it
+was the picture: a western main street is not that. It is a row of
+**false fronts over a boardwalk**, and the second pass built that.
+
+- **The street has boardwalks.** A plank walkway down each side, raised
+  a third of a block off the dirt, on posts, with a rail and steps down
+  to the street, and a **porch roof** leaning from the shopfronts out
+  over the walk.
+- **A false front is a flat wall carried above the roof line**, and it
+  is capped with a **parapet** and a stepped cornice. Every building
+  with a facade has one.
+- **A sign is a board over the door**, not a stripe across the front.
+- **An opening with a frame is a window**; an opening without one is a
+  hole. The frames are dark timber, so a pale window reads against a
+  pale wall — a pale frame on a pale wall is not a frame at all.
+- **The buildings are hollow.** The walls are panels and the middle is
+  empty, so the saloon has a bar, a back bar of bottles, tables and a
+  stove in it, and you can see them through the glass.
+- **The road is pale dust and the ground is red.** A western street
+  between red ground is sand; a red road in a red country reads as one
+  thing.
+
+Two more buildings that any western town is read by: a **church** with
+a stepped gable, a steeple and a cross, and a **windmill** with a
+braced tower and a wheel.
+
+Rejected: a slope as a tilted box (a box turns about the vertical
+only, so a slope has to be built out of steps); a solid building with
+an interior painted on it (a building that is a solid box has no
+inside); the sign band the width of the front (a sign across the whole
+facade is a stripe, not a sign); a pale frame on a pale wall.
+
+What it does **not** do: the buildings do not **collide** — the
+collision is a height map of the ground, so the player walks straight
+through a wall, and that is a whole-project gap rather than a town one;
+detail boxes cast no shadows, so the porch roof shades nothing; and the
+interiors are lit by the sun that does not reach them, so they are dim.
+
+**The concept art came after the first cut of the pass, not before
+it.** The street was rebuilt against the **first** set's 02 and 09 —
+the false fronts, the boardwalks, the parapets and the lamp posts all
+come from there — and the **second** set (the saloon's inside, the
+store's inside, the stable, the forge and the skyline) was generated in
+the same two palettes and is the reference for what comes next.
+
+Verified: **557 detail boxes** across the town's chunks against **none**
+in the `--no-town` control, and each chunk grows by exactly **thirty
+bytes a box** — chunk (2,−2) from 1,998 to 8,088 (203 boxes), chunk
+(2,−1) from 2,641 to 8,071 (181), chunk (1,−1) from 3,469 to 5,299
+(61), chunk (3,−1) from 2,903 to 4,103 (40), chunk (2,0) from 2,201 to
+3,221 (34), chunk (1,−2) from 1,944 to 2,874 (31), chunk (3,−2) from
+2,261 to 2,471 (7). In the browser, the town and the control — the same
+camera, the same country, the town taken away — differ by **157,088
+pixels** of strong difference in a 780×437 frame, and the difference is
+a picture of a street. The pictures are in `docs/proofs/`.
 
 **D1 — 2026-12-01 — The deliverable is a game, not an engine.**
 Kyle chose one great western survival crafting game over a reusable voxel
@@ -1466,6 +1674,79 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-02 — The frame time belongs on the screen (D39).**
+The client prints its smoothed frame time and its frames per second
+beside the player's position. The harness reads 43 ms/frame with the
+town and 24 ms without it, so the town costs about eighteen
+milliseconds a frame — and now that is a number on the screen instead
+of a thing inferred from a recording.
+
+**2026-12-02 — A capture must not change the world it measures (D38).**
+The proof capture was editing the world. Forty-seven block edits —
+broken ground and misplaced adobe, a trail through the town — turned up
+in `.world/edits.wed`, and the only source of an edit is the client's
+mouse handler, so the browser that was taking the pictures was clicking
+the canvas. The client grows `?edit=0` beside its other diagnostic
+switches, with a test beside theirs; every capture carries it. The
+forty-seven edits were taken back out, the backup kept, and the file is
+back to the ninety-nine the earlier proof left.
+
+**2026-12-02 — The street has a boardwalk, and the buildings are hollow (D37).**
+- **The street was wrong.** D36's town was a row of boxes beside a
+  strip of dirt; the picture showed it. A western main street is a row
+  of **false fronts over a boardwalk**.
+- **The boardwalks**: a plank walk down each side, raised off the dirt,
+  on posts, with a rail, steps down to the street, and a **porch roof**
+  from the shopfronts out over the walk.
+- **The parapets**: a false front is a flat wall carried above the
+  roof line, and it is capped with a cornice. Every facade has one.
+- **The sign is a board over the door**, not a stripe across the front.
+- **The frames are dark timber**, so a pale window reads against a pale
+  wall.
+- **The buildings are hollow**: the saloon has a bar, a back bar of
+  bottles, tables and a stove in it, and you can see them through the
+  glass.
+- **The road is pale dust and the ground is red.**
+- **Two buildings any western town is read by**: a church with a
+  stepped gable, a steeple and a cross, and a windmill with a braced
+  tower and a wheel.
+- **Verified**: 557 detail boxes against none in the `--no-town`
+  control, thirty bytes a box on the wire exactly, and 157,088 pixels
+  of strong difference in the browser against the control.
+- **Not done**: the buildings do not **collide** — the collision is a
+  height map of the ground, so the player walks through a wall, and
+  that is a whole-project gap rather than a town one.
+
+**2026-12-02 — A chunk grows a second channel, and there is a town on it (D36).**
+- **The channel.** A chunk is one block per cell and the mesher emits one
+  quad per face, so a town could not be drawn: a window frame is a fifth
+  of a block and a telegraph wire a sixteenth. A chunk now carries a
+  **second channel** — a list of detail boxes (centre, size, material,
+  rotation) that the mesher turns into extra quads. The voxel payload is
+  untouched; the wire format gains a section after the runs.
+- **The town is hand-authored**, which is D31's own order and the order
+  the risk demands: a street, its plots fronting it, hitching posts, a
+  water tower and a telegraph line, all written as **boxes at more than
+  one scale**. It was looked at in the browser and fixed — the main
+  street moved to the east side of the road, because the sun is in the
+  west and a shopfront that faces west is lit.
+- **The buildings stand on the ground that is actually there**, each one
+  on the surface under its own middle.
+- **Wear is geometry, not a texture.** A piece can be **gone** (a sign
+  that has fallen) or **patched** (a board over the tin), stamped per
+  building from the world's seed with the terrain's own generator, so
+  the same world gives the same weathering every time.
+- **A box that crosses a chunk boundary goes in every chunk it
+  touches** — a street is longer than a chunk, and a box that belonged
+  to one chunk alone would vanish when that chunk went out of range.
+- **Verified**: 169 detail boxes over five chunks against none in the
+  control, thirty bytes a box on the wire exactly, and 303,059 pixels
+  of strong difference in the browser against the `--no-town` control —
+  the difference is a picture of a street. Pictures in `docs/proofs/`.
+- **Not done**: the generator that varies this town. That is the next
+  thing, and it is the half of D31's rule 1 that is about a *generator*
+  rather than about a town.
 
 **2026-12-02 — The world is a file, not a memory (D35).**
 - **The edits are written down.** The world is generated, so the only

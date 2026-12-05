@@ -61,6 +61,12 @@ pub struct Options {
     /// slower (measured: 62ms against 8ms), and the mesher runs on the
     /// browser's main thread, so a debug client feels like a slow one.
     pub profile: String,
+    /// Whether the town is planted in the world.
+    ///
+    /// The town is planted by default. `false` leaves the country
+    /// without it, which is the **control**: the same camera on the
+    /// same ground, with the town taken away.
+    pub town: bool,
     /// Where the world's edits are kept.
     ///
     /// `None` means the world is **not** persisted: the edits live in
@@ -84,6 +90,8 @@ impl Default for Options {
             index_path: PathBuf::from("assets/web/index.html"),
             chunk: (0, 0),
             profile: "release".to_string(),
+            // The town is planted by default. `--no-town` takes it away.
+            town: true,
             // The world is persisted by default: a server that forgets
             // every hole the moment it stops is not the same world for
             // everybody. `--no-world` turns it off.
@@ -428,7 +436,14 @@ fn world_for(
         Some(path) => EditLog::open(path.clone(), params.seed)?,
         None => EditLog::memory(params.seed),
     };
-    Ok(World::with_log(terrain_materials(manifest), params, log))
+    let mut world = World::with_log(terrain_materials(manifest), params, log);
+    // The town is put down at the start, and it is put down by hand:
+    // the buildings are the ones in the town module, set on the ground
+    // that is actually there.
+    if options.town {
+        crate::town::plant(&mut world, manifest);
+    }
+    Ok(world)
 }
 
 /// The materials the terrain is made of, looked up in the manifest.

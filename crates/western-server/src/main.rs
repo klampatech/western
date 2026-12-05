@@ -99,6 +99,12 @@ fn options(args: &[String]) -> Options {
                 options.world_path = None;
                 i += 1;
             }
+            // The town is planted by default. This is the control: the
+            // same ground with the town taken away.
+            "--no-town" => {
+                options.town = false;
+                i += 1;
+            }
             _ => i += 1,
         }
     }

@@ -14,8 +14,8 @@
 
 use std::collections::HashMap;
 
-use western_core::BlockId;
 use western_core::protocol::chunk_from_flat;
+use western_core::{BlockId, DetailBox};
 use western_world::chunk::{CHUNK_HEIGHT, CHUNK_SIZE, Chunk, ChunkPos};
 use western_world::terrain::{self, TerrainMaterials, TerrainParams};
 
@@ -42,6 +42,18 @@ pub struct World {
     /// that has to be *remembered*: the ground comes back from the
     /// generator, and the holes the players made do not.
     log: EditLog,
+    /// The detail boxes, by the chunk they belong to.
+    ///
+    /// A chunk is one block per cell, and the mesher emits one quad
+    /// per face. A town needs a wall, a window frame a quarter of a
+    /// block wide, a roof — so a chunk grows a **second channel**:
+    /// boxes that are not voxels, and that the mesher turns into extra
+    /// quads.
+    ///
+    /// Unlike the edits, the boxes are **not** remembered on disk. They
+    /// are put back by whatever put them there, which for now is the
+    /// town.
+    boxes: HashMap<ChunkPos, Vec<DetailBox>>,
 }
 
 impl World {
@@ -67,6 +79,7 @@ impl World {
             revisions: HashMap::new(),
             revision: log.max_revision(),
             log,
+            boxes: HashMap::new(),
         };
         // The revision of an edited chunk is the revision of its last
         // edit. The log is in the order the edits were made, so the last
@@ -225,7 +238,34 @@ impl World {
                 palette.push(*id);
             }
         }
-        chunk_from_flat(pos.x, pos.z, &flat, &palette).encode()
+        let mut wire = chunk_from_flat(pos.x, pos.z, &flat, &palette);
+        wire.boxes = self.boxes.get(&pos).cloned().unwrap_or_default();
+        wire.encode()
+    }
+
+    /// Put the detail boxes of a chunk in place.
+    ///
+    /// This is the second channel being filled: the boxes that are not
+    /// voxels, and that ride with the chunk out to the client.
+    pub fn set_boxes(&mut self, pos: ChunkPos, boxes: Vec<DetailBox>) {
+        if boxes.is_empty() {
+            self.boxes.remove(&pos);
+        } else {
+            self.boxes.insert(pos, boxes);
+        }
+    }
+
+    /// The detail boxes of a chunk.
+    pub fn boxes(&self, pos: ChunkPos) -> &[DetailBox] {
+        self.boxes.get(&pos).map(|b| b.as_slice()).unwrap_or(&[])
+    }
+
+    /// The world's seed.
+    ///
+    /// The town stamps its wear with it, so the town is the same town
+    /// every time the server starts.
+    pub fn seed(&self) -> u32 {
+        self.params.seed
     }
 
     /// The height of the ground at a world column.

@@ -236,7 +236,7 @@ async fn boot() -> Result<(), String> {
 
     // The atlas pixels: raw RGBA, so the browser does not have to decode
     // an image.
-    let width = manifest.tile_size * manifest.grid;
+    let width = manifest.cell_size() * manifest.grid;
     let height = width;
     let rgba = fetch("/atlas.rgba").await?;
     if rgba.len() != (width * height * 4) as usize {

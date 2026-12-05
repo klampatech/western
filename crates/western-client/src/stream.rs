@@ -396,6 +396,7 @@ mod tests {
             western_core::AtlasManifest {
                 atlas: "atlas.png".to_string(),
                 tile_size: 32,
+                gutter: 0,
                 grid: 4,
                 variants: 2,
                 materials: vec![western_core::MaterialEntry {

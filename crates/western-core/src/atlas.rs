@@ -30,6 +30,11 @@ pub struct AtlasManifest {
     pub atlas: String,
     /// Pixels along one edge of a tile.
     pub tile_size: u32,
+    /// Padding around every tile in the atlas, filled with the tile's
+    /// own edge pixels. The client samples the atlas linearly, so a
+    /// gutter is what keeps one tile from bleeding into the next.
+    #[serde(default)]
+    pub gutter: u32,
     /// Tiles along one edge of the atlas.
     pub grid: u32,
     /// Tiles per material.
@@ -52,8 +57,24 @@ impl AtlasManifest {
         let grid = self.grid.max(1) as f32;
         let col = tile % self.grid;
         let row = tile / self.grid;
-        let size = 1.0 / grid;
-        (col as f32 * size, row as f32 * size, size, size)
+        let cell = 1.0 / grid;
+        // The tile's own rectangle, inside its cell: the gutter is
+        // deliberately left out, so the linear sampler at the tile's
+        // edge reads the gutter — the tile's own colour — and not the
+        // tile next door.
+        let tile = cell * self.tile_size as f32 / self.cell_size() as f32;
+        let inset = cell * self.gutter as f32 / self.cell_size() as f32;
+        (
+            col as f32 * cell + inset,
+            row as f32 * cell + inset,
+            tile,
+            tile,
+        )
+    }
+
+    /// A tile and its gutter, in pixels.
+    pub fn cell_size(&self) -> u32 {
+        self.tile_size + self.gutter * 2
     }
 
     /// The tile for a material at a world position.
@@ -95,6 +116,7 @@ mod tests {
         AtlasManifest {
             atlas: "atlas.png".to_string(),
             tile_size: 32,
+            gutter: 0,
             grid: 4,
             variants: 2,
             materials: vec![MaterialEntry {

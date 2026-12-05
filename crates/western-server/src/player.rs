@@ -74,7 +74,23 @@ pub struct PlayerSession {
     /// position and not the simulation, so the server still simulates
     /// the truth and simply reports something else.
     desync: f32,
+    /// The server tick at which this client last sent an input.
+    ///
+    /// A client that closes its browser does not tell the server it
+    /// has gone, so the server has to notice by itself that the
+    /// inputs have stopped. See `STALE_TICKS`.
+    last_seen: u64,
 }
+
+/// How many ticks a client may be quiet for before the server forgets
+/// it.
+///
+/// Five seconds at the server's sixty ticks a second. Long enough that
+/// a slow request or a browser tab in the background is not mistaken
+/// for a departure, and short enough that a player who has closed the
+/// tab is gone before anyone has walked to the middle of the road to
+/// look at them.
+const STALE_TICKS: u64 = 300;
 
 impl PlayerSession {
     /// Put a player into the world at a column the client asked for.
@@ -118,6 +134,7 @@ impl PlayerSession {
             taken: 0,
             tick: 0,
             desync: request.desync,
+            last_seen: 0,
         })
     }
 
@@ -287,6 +304,11 @@ pub struct ServerWorld {
 struct Players {
     sessions: HashMap<u32, PlayerSession>,
     next_id: u32,
+    /// The server's own clock, in ticks.
+    ///
+    /// It is the clock the players are timed against, so a player can
+    /// be told how long it has been since it last spoke.
+    tick: u64,
 }
 
 impl ServerWorld {
@@ -297,6 +319,7 @@ impl ServerWorld {
             players: Mutex::new(Players {
                 sessions: HashMap::new(),
                 next_id: 1,
+                tick: 0,
             }),
             dt: tick_rate.tick_seconds(),
         }
@@ -313,7 +336,10 @@ impl ServerWorld {
 
         let id = players.next_id;
         players.next_id += 1;
-        let session = PlayerSession::spawn(id, &mut world, request)?;
+        let mut session = PlayerSession::spawn(id, &mut world, request)?;
+        // A player that has just joined has not spoken yet, but it is
+        // here, so it is given the benefit of the doubt.
+        session.last_seen = players.tick;
         let position = session.player.position(&session.physics);
         players.sessions.insert(id, session);
         Some(JoinReply { id, position })
@@ -353,13 +379,29 @@ impl ServerWorld {
         }
     }
 
-    /// Run one tick of every player.
+    /// Run one tick of every player, and forget the ones that have gone.
+    ///
+    /// A client that closes its browser does not send a goodbye, so its
+    /// player would stand in the street for ever. The client draws
+    /// every other player as a box, so a town that three people have
+    /// all walked away from looks like a town with three pale columns
+    /// standing in the road.
     pub fn tick(&self) {
         let mut players = self.players.lock().unwrap_or_else(|e| e.into_inner());
         let mut world = self.world.lock().unwrap_or_else(|e| e.into_inner());
+        players.tick += 1;
+        let now = players.tick;
         for player in players.sessions.values_mut() {
-            player.tick(&mut world);
+            // A player that moved had an input, so it is still here.
+            if player.tick(&mut world) {
+                player.last_seen = now;
+            }
         }
+        // And a player that has stopped talking is not here any more.
+        let cutoff = now.saturating_sub(STALE_TICKS);
+        players
+            .sessions
+            .retain(|_, player| player.last_seen >= cutoff);
     }
 
     /// How many players are in the session.
@@ -594,6 +636,51 @@ mod tests {
             moved < 0.2,
             "the player moved {moved} blocks on a duplicate input"
         );
+    }
+
+    /// A client that has walked away is forgotten.
+    ///
+    /// A client that closes its browser does not say goodbye, so the
+    /// server has to notice by itself. If it does not, the player
+    /// stands in the street for ever — and the client draws every
+    /// other player as a box, so the town ends up with pale columns
+    /// in the road that nobody is standing in.
+    #[test]
+    fn a_player_that_stops_talking_is_forgotten() {
+        let server = server_world();
+        let reply = server.join(&request(0.0, 0.0)).expect("the player joins");
+        assert_eq!(server.player_count(), 1);
+
+        // The client keeps talking: the player stays.
+        for seq in 1..=(STALE_TICKS as u32 + 10) {
+            server.input(reply.id, input(seq, [0.0, 0.0]));
+            server.tick();
+        }
+        assert_eq!(server.player_count(), 1, "a talking player was forgotten");
+
+        // And then it stops: after a while the server lets it go.
+        for _ in 0..STALE_TICKS + 1 {
+            server.tick();
+        }
+        assert_eq!(server.player_count(), 0, "a player that left is still here");
+    }
+
+    /// The roster does not hold a player that has gone.
+    #[test]
+    fn the_roster_forgets_a_player_that_has_gone() {
+        let server = server_world();
+        let gone = server.join(&request(0.0, 0.0)).expect("the player joins");
+        let here = server.join(&request(4.0, 0.0)).expect("the player joins");
+        assert_eq!(server.roster(here.id).players.len(), 1);
+
+        for _ in 0..STALE_TICKS + 1 {
+            server.tick();
+        }
+        assert!(
+            server.roster(here.id).players.is_empty(),
+            "a player that has gone is still on the roster"
+        );
+        assert!(server.state(gone.id).is_none());
     }
 
     #[test]

@@ -897,6 +897,120 @@ sign and the sheriff's sign are **gone**, the assay office's sign and
 the saloon's are not; three roofs carry a patch of another material.
 The pictures are in `docs/proofs/`.
 
+**D42 — 2026-12-03 — The town's parts are joined by numbers, not by eye.**
+Kyle walked the town and sent seven pictures with five complaints: the
+church's steeple was off centre and looked odd; some of the porch
+overhangs did not connect to anything and some of it cut through the
+church; there were white columns in the middle of the road; the fencing
+criss-crossed in front of the church; and the buildings on the church
+side did not butt up to the boardwalk.
+
+Every one of those is a **relationship between two things**, and every
+one of them is now a number in the town rather than a thing to be
+eyeballed:
+
+- **A building says where its own front face is.** Each `Building`
+  carries a `front` (the local z of its shopfront wall) and a `door`
+  (the local x of its door). The boardwalk is built against that front
+  face, and every building on a side of the street is placed so that
+  its front lands on the side's **front line**. One number decides
+  where the wall is *and* where the walk's edge is, so a shopfront and
+  the walk it stands on cannot drift apart. A building that has
+  drifted is a **hard error** when the town is built, not a slightly
+  wrong town.
+- **Each porch is its own building's porch.** The porch leans out of
+  the wall at that building's own **eaves** height, over that
+  building's own frontage, and stands on **posts** of its own. A
+  single porch roof down the whole street would have to clear the
+  tallest sign band and the lowest window frame on that street, and
+  would hang over the short buildings — which is how a porch ends up
+  floating. The porch's inner edge is the front line, so it starts
+  **in the wall** rather than in the air beside it.
+- **The step down to a door is at the door.** The walk stands a third
+  of a block proud and the shop floors do not, so every door gets a
+  stone step set into the walk. The one pale slab on the boardwalk
+  belongs to the door it serves, instead of sitting in the middle of
+  the road.
+- **The fence closes the road.** It stands across the north end of
+  the street with its rail ending at its posts, not along the west
+  walk in front of the church where it read as two fences crossing.
+- **The steeple stands on the gable.** It used to sit six tenths of a
+  block **past** the front wall, which pushed the whole tower towards
+  the viewer and off the peak. It now stands flush with the facade, on
+  the gable's top step, and every part of it is over roof.
+
+The teeth are native tests on the town's own geometry — the front
+line, the walk's reach, the porch against the buildings, the road, the
+steeple, the horseshoes, the fence — so the next change cannot quietly
+undo any of it.
+
+Rejected: moving the buildings by eye until the picture looked right
+(the next edit would move them again); one porch roof for the street
+(it cannot clear seven different facades); making the porch's posts
+optional (a roof with nothing under it is the thing Kyle photographed).
+
+**D43 — 2026-12-03 — A client that has gone is forgotten.**
+The white columns in the middle of the road were not town geometry: the
+town's own boxes were measured and the road corridor holds nothing
+tall and pale in it. They were **other players** — the client draws
+every other player as a box (**D21** is still open on what a player
+should look like), and a client that closes its browser does not tell
+the server it has gone, so its player stood in the street for ever.
+Three people who had all walked away made a town with three pale
+columns in it.
+
+The server now notices by itself: a player that has sent no input for
+**five seconds** is forgotten. The clock is the server's own tick, so
+it does not depend on a client being there to ask.
+
+Rejected: a goodbye message on unload (it is not sent when a tab is
+closed, a laptop lid is shut, or the network drops); hiding the other
+players in the client (they are real, and the client should show who
+is here); a longer timeout (a player who has gone should be gone
+before anyone walks to the middle of the road to look at them).
+
+**D41 — 2026-12-02 — A tile keeps its colour to its own edge.**
+The atlas was packed with **no gutter**: every tile butted straight
+against its neighbour, and the client samples the atlas **linearly**.
+So every texture edge took a half-pixel of the tile next door, and
+because the sample point moves with the camera, that half-pixel moved
+too — the seam between two textures shimmered as you walked. It is the
+other half of what Kyle saw as textures flashing along the buildings.
+
+The atlas now gives every tile a **two-pixel gutter of its own edge
+pixels**, and the manifest carries the gutter's width, so the client
+knows where the tile ends. The tile's rectangle in the atlas is the
+*inner* one — the gutter is deliberately left out of the texture
+coordinates — so the linear sampler at a tile's edge reads the gutter,
+which is the tile's own colour, and never the neighbour's.
+
+Rejected: nearest-neighbour sampling (it would end the shimmer, but it
+would also take the smoothing off every surface in the game, and the
+art direction wants the softer read); bigger tiles (a bigger tile is
+not a gutter — the seam is still there).
+
+**D40 — 2026-12-02 — A detail box's face never fights the surface it
+stands on.**
+Kyle's walk video showed textures **flashing** along the buildings and
+the steps. The cause was not a texture and not the depth buffer: a
+hundred of the town's four hundred and fifty-six boxes had a face
+**exactly coplanar** with the ground they stood on — the boardwalks,
+the steps, the kerb lamps, the window frames. Two coplanar surfaces
+fight for the depth test, the depth test picks one of them by a
+hair, and which one it picks changes as the camera moves.
+
+So the mesher now leaves out a detail box's face where it lies on a
+whole block's boundary and a solid block is on the other side of it,
+and draws the solid block's face instead. The rule is **per cell**, so
+a wide box over a step keeps the cells that hang over the air, and it
+applies only to an axis-aligned box, because a turned box cuts through
+the ground rather than lying on it.
+
+Rejected: lifting the town's boxes a hair (the generator would have to
+know the ground's height everywhere, and the rule would live in the
+town instead of in the renderer); a depth bias (it hides the fight
+rather than ending it); turning the fight into a texture problem.
+
 **D39 — 2026-12-02 — The frame time belongs on the screen.**
 The mesher runs on the browser's main thread, so the frame time is
 the number that decides whether the world is drawable at a walking
@@ -1674,6 +1788,32 @@ character treatment by prompt.
 ---
 
 ## 13. Session log
+
+**2026-12-03 — The town's parts are joined by numbers (D42, D43).**
+Kyle's seven pictures of the town were turned into seven geometry
+questions, and the answers are now numbers the town is built from:
+the shopfronts stand on a front line, the walk is built against it,
+each porch is its own building's porch at its own eaves height on its
+own posts, the step down is at the door, the fence closes the road, and
+the steeple stands on the gable instead of hanging in front of it. The
+white columns in the road were other players who had gone — a client
+that has not spoken for five seconds is now forgotten, so the town does
+not keep them.
+
+**2026-12-02 — A tile keeps its colour to its own edge (D41).**
+The atlas had no gutter and the client samples it linearly, so every
+texture edge took a half-pixel of the tile next door, and that
+half-pixel moved with the camera: the seams between textures shimmered
+as you walked. Every tile now has a two-pixel gutter of its own edge
+pixels, and the manifest carries the gutter's width.
+
+**2026-12-02 — A detail box's face never fights the ground (D40).**
+Kyle's walk video showed textures flashing along the buildings and the
+steps. A hundred of the town's boxes had a face exactly coplanar with
+the ground they stood on, and two coplanar surfaces fight for the
+depth test. The mesher now leaves out a detail box's face where it
+lies on a whole block's boundary, and draws the solid block's face
+instead; the rule is per cell and only for an axis-aligned box.
 
 **2026-12-02 — The frame time belongs on the screen (D39).**
 The client prints its smoothed frame time and its frames per second

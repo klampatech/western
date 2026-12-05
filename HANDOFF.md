@@ -19,6 +19,125 @@ Session continuity for `western`. **New entries on top. Old entries stay.**
 
 ---
 
+## ⚠️ CURRENT STATE — 2026-12-03 (the town's parts joined by numbers — D42, D43)
+
+**Phase:** 0 — proof. The town is on the world and the town now
+**fits together**. Kyle walked the town and sent **seven pictures**
+with five complaints, and every one of them was a *relationship
+between two things* — so every one of them is now a **number in the
+town** rather than something to be eyeballed.
+
+**What changed, in Kyle's order:**
+
+1. **The steeple was off centre and looked odd.** It was not off
+   centre: it sat **six tenths of a block past the front wall**, which
+   pushed the whole tower towards the viewer and off the peak of the
+   gable. It now stands flush with the facade, on the gable's top step,
+   and every part of it is over roof.
+2. **The porch overhangs floated, and some of them cut through the
+   church.** The porch was **one roof down the whole street**, so it
+   had to clear the tallest sign band and the lowest window frame on
+   that street and hung over the short buildings; and it started at a
+   line of its own, not at the walls. Now **each porch is its own
+   building's porch** — at that building's eaves height, over that
+   building's frontage, standing on **posts**, with its inner edge
+   **in the wall**.
+3. **White columns in the middle of the road.** They were not town
+   geometry: the town's own boxes were dumped and measured, and the
+   road corridor holds nothing tall and pale in it. They were **other
+   players** — the client draws every other player as a box (**D21**
+   is still open on what a player should look like), and a client that
+   closes its browser never said so, so its player stood in the street
+   for ever. A player that has sent no input for **five seconds** is
+   now forgotten.
+4. **The fencing criss-crossed in front of the church.** The fence
+   stood *along* the west walk with its rail overhanging its own posts
+   by a block and a half at each end. It now **closes the road** at
+   the north end, with the rail ending at its posts.
+5. **The buildings on the church side did not butt up to the
+   boardwalk.** They did not: the west row's shopfronts were two to
+   three blocks short of the walk. Every building now **says where its
+   own front face is** (`Building::front`), the walk is built against
+   it, and the west row was moved east onto the same **front line** as
+   the church. One number decides where the wall is *and* where the
+   walk's edge is, so they cannot drift apart; a building that has
+   drifted is a hard error when the town is built.
+6. **The blacksmith's horseshoes floated in the doorway.** They hung
+   in the middle of the forge bay with nothing behind them. They hang
+   on the back wall now, in the sight line of the open bay.
+7. **The town felt cluttered.** The steps that used to sit in the
+   middle of the road are now a **stone step down to each door**,
+   set into the boardwalk; the litter is trodden to the kerb; the
+   barrels, crates and firewood stand against the shopfronts under the
+   porch instead of out in the walk; the hitching rails and the lamps
+   are on the walk and not in the road; and the well's curb no longer
+   hangs over the kerb.
+
+**Repo:** `github.com/klampatech/western` (public) · local
+`~/Development/western` · branch `feature/town-fixes`
+**Dev server:** `http://100.95.111.112:8099/` — the server serves the
+**release** client by default (`--client-profile debug` for the slow
+one). It serves the release wasm at
+`target/wasm32-unknown-unknown/release/western_client_bg.wasm`, and the
+served bytes were hashed against the file on disk and **match**
+(`5db99902da21ba59e170a8fa310a685fb2489331c049a3cb41b000b3434b8a3b`).
+**To restart it:** `kill <pid> && cd ~/Development/western &&
+./target/debug/western-server --serve --addr 0.0.0.0:8099` — a rebuild
+does **not** change what a running server runs, so it must be
+restarted after every change.
+**World file:** `.world/edits.wed` — **206 edits**, 4,540 bytes,
+unchanged by the captures (every capture URL carries `?edit=0`).
+
+### What was verified, and how
+
+- **Native:** `cargo fmt --all` clean, `cargo clippy --workspace
+  --all-targets -- -D warnings` clean, `cargo test --workspace` —
+  **236 pass, 0 fail** (227 before this change — the old handoff's
+  "223" was already stale). Nine of those are new: seven town tests
+  and two player tests.
+- **The town's geometry, in numbers.** The town's boxes were dumped
+  and measured: every street-fronting building's front face is on its
+  side's front line (west **38.4**, east **46.0**), the boardwalk runs
+  from each front line to its kerb (**38.4..40.5** west, **44..46**
+  east), **no porch board overlaps a building**, **nothing stands in
+  the road** (the corridor between the kerbs holds nothing taller than
+  a kerb stone), the steeple's footprint is inside the gable's top
+  step, the three horseshoes touch the blacksmith's back wall, and the
+  fence's rail ends at its posts.
+- **In the browser, on a restarted server and the release client.**
+  The same camera, before and after: `?cam=42,23,-14&look=34,29,-24`
+  (the church) and `?cam=39,23,-6&look=38,24,-20` (the west
+  boardwalk). The steeple now rises out of the gable's peak with
+  nothing hanging in front of it; the porch's boards start in the wall
+  and stand on posts over a walk that the shopfronts meet exactly; the
+  road holds nothing but kerb stones; and the fence closes the north
+  end of the street. The pictures are in `docs/proofs/`.
+- **The ghost player, over the wire.** Two clients joined; one kept
+  sending inputs and one said nothing. The roster the talking client
+  saw held **2** players, and **1** after 6.8 seconds of the other
+  client's silence — the one that remained was an unrelated browser
+  client, and the silent one was gone.
+- **The client was not changed** — the town is server-owned and the
+  ghost fix is server-side — so the wasm was rebuilt and the served
+  bytes were hashed against the file on disk to prove the server is
+  serving the current build.
+
+### The ONE next task
+
+**Give the second channel a light model, so the interiors are not
+black.** A detail box has **no light model at all**: its faces take
+the shade of the direction they face, so a room's inside wall is a
+wall's shade — thirty per cent — and the saloon's bar is a hole in a
+dark box. The fix is an ambient floor (or a sky-visibility term) for
+the boxes, and it is a **renderer** change, not a town one.
+
+Do **not** start: the pale ground reading as tiling (an atlas
+decision), the shadow pass for the second channel (it needs the same
+light model first), or the player walking through walls (a
+whole-project gap — the collision is a height map of the ground).
+
+---
+
 ## ⚠️ CURRENT STATE — 2026-12-02 (PR #19 — the town, and a second pass on it)
 
 **Phase:** 0 — proof. **The world has a town on it, and the town has a
@@ -47,6 +166,63 @@ washes at **x 34..52, z −27..−5**. The street runs north–south down
 **x = 43**, and the town is on the **east** side of it. `--no-town`
 takes it away; that is the control.
 **Canonical spec:** `docs/SPEC.md` (**D36** added; §7 and §8 updated)
+
+### The walk's list — what Kyle saw, and what is done
+
+Kyle walked the town on his Mac and sent a video (133 seconds, pulled
+off the machine with `scp`). His notes plus mine, in the order they
+were worth doing. **Four are done in this branch; four are not.**
+
+**DONE**
+
+1. **The church's steeple floated on a smaller peak.** The gable's
+   last step was a **zero-width box**, which drew nothing, so the
+   gable ended in a flat ridge and the steeple stood on it like a flag
+   on a post. The gable now has four real steps and the top one is
+   exactly as wide as the steeple.
+2. **The windmill needed refining.** Its wheel was sixteen **tangential
+   paddles** round a hub of less than a block and a half — a thin star
+   — and it stood behind the west row of buildings, where a player on
+   the street could not see it at all. It now has sixteen **radial
+   sails** with a rim round their tips, a tail vane, a gallery with a
+   rail, and it stands on the open ground at the north-west with the
+   water tower, where it is on the skyline. Its wheel faces **south**,
+   because the sun is in the west and a little to the south, and a
+   wheel facing away from the sun is always a dark shape.
+3. **Textures flashed along the buildings and steps.** This had two
+   causes, and both are fixed.
+   - A hundred of the town's boxes had a face exactly coplanar with
+     the ground they stood on, and two coplanar surfaces fight for the
+     depth test — which one wins changes as the camera moves, so the
+     texture flashes. That is D40's rule, in the mesher, not the town.
+   - The atlas was packed with no gutter and the client samples it
+     linearly, so every texture edge took a half-pixel of the tile next
+     door — and that half-pixel moved with the camera too. That is
+     D41's gutter.
+4. **The town had a blank end.** The road stopped dead and the first
+   thing on the left was a bare gable wall. The road now runs on past
+   the south end and thins out into the country, and the town's sign
+   goes across the road on two posts, so a player walking up reads the
+   town before they are in it.
+
+**NOT DONE — the list to work through**
+
+5. **The interiors are too dark.** A detail box has **no light model**
+   at all: its faces take the shade of the direction they face, so a
+   room's inside wall is a wall's shade — thirty per cent. The fix is
+   a light model for the second channel (an ambient floor, or a
+   sky-visibility term), and it is a renderer change, not a town one.
+6. **The pale ground reads as tiling.** The block seams show as a
+   grid a block wide, so the street looks like a tiled floor rather
+   than dust. This is the atlas's sand texture, so the fix is an asset
+   decision, not a code one.
+7. **Nothing casts a shadow.** Detail boxes are not cells in a grid,
+   so the porch roof shades nothing and no building shades the street
+   beside it. The voxels have a real shadow pass; the second channel
+   has none.
+8. **The player walks through walls.** The collision is a **height map
+   of the ground**, so nothing blocks a player — the buildings and the
+   cliffs alike. This is a whole-project gap, not a town one.
 
 ### What landed (PR #19)
 
